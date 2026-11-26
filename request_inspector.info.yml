@@ -1,0 +1,6 @@
+name: Request Inspector
+type: module
+description: 'A developer panel that is safe to turn on for one user on a live site, with a plain-language explanation of why a page is or is not cached.'
+package: Development
+core_version_requirement: ^11.3 || ^12
+configure: request_inspector.settings

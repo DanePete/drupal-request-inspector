@@ -1,0 +1,271 @@
+/**
+ * @file
+ * Styles for the request inspector's pages.
+ *
+ * Severity is always written out as a word; color only reinforces it. Every
+ * color here keeps at least 4.5:1 contrast against white.
+ */
+
+.ri-summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  margin-block: 1rem;
+}
+
+.ri-summary dt {
+  font-weight: 600;
+}
+
+.ri-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ri-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ri-nav li {
+  margin: 0;
+}
+
+.ri-section {
+  margin-block: 2.5rem;
+}
+
+.ri-badge {
+  display: inline-block;
+  padding: 0 0.4em;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 0.875em;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ri-badge--problem {
+  color: #a51b00;
+}
+
+.ri-badge--warning {
+  color: #6b4400;
+}
+
+.ri-badge--ok {
+  color: #1d6b2f;
+}
+
+.ri-badge--info {
+  color: #3b3d46;
+}
+
+.ri-finding__layer {
+  font-weight: 600;
+}
+
+.ri-findings > ul > li,
+.ri-highlights ul > li {
+  margin-block: 0.5rem;
+}
+
+.ri-verdicts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.ri-verdicts > h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.ri-verdict {
+  padding: 0.75rem 1rem;
+  border: 1px solid #c8c8cd;
+  border-inline-start-width: 0.4rem;
+  border-radius: 4px;
+}
+
+.ri-verdict h4 {
+  margin: 0;
+}
+
+.ri-verdict--hit,
+.ri-verdict--stored {
+  border-inline-start-color: #1d6b2f;
+}
+
+.ri-verdict--not-stored {
+  border-inline-start-color: #a51b00;
+}
+
+.ri-verdict--unknown {
+  border-inline-start-color: #6b4400;
+}
+
+.ri-verdict__status {
+  margin-block: 0.25rem;
+  font-weight: 700;
+}
+
+.ri-probe {
+  margin-block: 1.5rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid #c8c8cd;
+}
+
+.ri-code {
+  white-space: pre-wrap;
+  font-family: SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+.ri-table td {
+  vertical-align: top;
+}
+
+.ri-caller {
+  display: block;
+  margin-block-start: 0.25rem;
+  color: #545560;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+/* Per-row details stay compact inside a table cell. */
+.ri-table .ri-detail {
+  margin-block: 0.25rem 0;
+  font-size: 0.875em;
+}
+
+#ri-queries td:nth-child(3) {
+  width: 100%;
+}
+
+.ri-table .ri-row--flagged td:first-child,
+.ri-recent .ri-row--problem td:first-child {
+  box-shadow: inset 0.25rem 0 0 #a51b00;
+}
+
+.ri-recent .ri-row--warning td:first-child {
+  box-shadow: inset 0.25rem 0 0 #6b4400;
+}
+
+/* SQL, URLs, paths and class names read left to right on any page. */
+.ri-code,
+.ri-caller,
+.ri-stack,
+.ri-token {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* The stripe marks the start of the row, which is on the right in RTL. */
+[dir="rtl"] .ri-table .ri-row--flagged td:first-child,
+[dir="rtl"] .ri-recent .ri-row--problem td:first-child {
+  box-shadow: inset -0.25rem 0 0 #a51b00;
+}
+
+[dir="rtl"] .ri-recent .ri-row--warning td:first-child {
+  box-shadow: inset -0.25rem 0 0 #6b4400;
+}
+
+.ri-parent {
+  display: block;
+  color: #545560;
+  font-size: 0.875em;
+}
+
+.ri-stack {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+.ri-live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-block: 1rem;
+}
+
+.ri-live-status,
+.ri-filter-status {
+  margin: 0;
+}
+
+.ri-pause[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+/* Admin themes give .button a display value that would override [hidden]. */
+.ri-pause[hidden] {
+  display: none;
+}
+
+/* Wide tables scroll inside their own region, never the whole page. */
+.ri-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.ri-scroll:focus-visible {
+  outline: 2px solid #0058b3;
+  outline-offset: 2px;
+}
+
+.ri-scroll > table {
+  margin-block: 0.5rem;
+}
+
+.ri-state {
+  font-size: 1.125em;
+}
+
+.ri-token {
+  font-family: SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+.ri-bar {
+  position: relative;
+  display: block;
+  min-width: 8rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  background: #e6e6ea;
+}
+
+.ri-bar::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--ri-bar-left, 0);
+  width: var(--ri-bar-width, 0);
+  content: "";
+  border-radius: 2px;
+  background: #0058b3;
+}
+
+@media (forced-colors: active) {
+  .ri-badge,
+  .ri-verdict {
+    border-color: CanvasText;
+  }
+
+  .ri-bar {
+    border: 1px solid CanvasText;
+  }
+
+  .ri-bar::after {
+    background: Highlight;
+  }
+}

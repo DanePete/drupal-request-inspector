@@ -1,0 +1,60 @@
+request_inspector.settings:
+  type: config_object
+  label: 'Request inspector settings'
+  mapping:
+    activation_minutes:
+      type: integer
+      label: 'Minutes the inspector stays on after a developer turns it on'
+      constraints:
+        Range:
+          min: 5
+          max: 480
+    retention_minutes:
+      type: integer
+      label: 'Minutes captured requests are kept'
+      constraints:
+        Range:
+          min: 5
+          max: 10080
+    profiles_per_user:
+      type: integer
+      label: 'Captured requests kept per developer'
+      constraints:
+        Range:
+          min: 5
+          max: 500
+    max_profile_kb:
+      type: integer
+      label: 'Largest stored size of one captured request, in kilobytes'
+      constraints:
+        Range:
+          min: 64
+          max: 8192
+    max_queries:
+      type: integer
+      label: 'Database queries recorded in full per request'
+      constraints:
+        Range:
+          min: 50
+          max: 10000
+    slow_query_ms:
+      type: float
+      label: 'Milliseconds after which a query is flagged as slow'
+      constraints:
+        Range:
+          min: 0
+    slow_http_ms:
+      type: float
+      label: 'Milliseconds after which an outbound HTTP call is flagged as slow'
+      constraints:
+        Range:
+          min: 0
+    record_query_arguments:
+      type: boolean
+      label: 'Record the values passed to database queries'
+    record_backtraces:
+      type: boolean
+      label: 'Record the call stack of queries, outbound calls and errors'
+    server_timing:
+      type: boolean
+      label: 'Send a Server-Timing header on inspected responses'

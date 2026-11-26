@@ -1,0 +1,208 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\request_inspector\Unit;
+
+use Drupal\request_inspector\Profile\RequestDescriber;
+use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\HttpFoundation\HeaderBag;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+// cspell:ignore Bredacted cret
+/**
+ * Tests how requests are described and how secrets are kept out.
+ */
+#[CoversClass(RequestDescriber::class)]
+#[Group('request_inspector')]
+final class RequestDescriberTest extends UnitTestCase {
+
+  /**
+   * Tests recognizing the kind of a request.
+   *
+   * @param string $uri
+   *   The URI.
+   * @param string $method
+   *   The method.
+   * @param array<string, string> $headers
+   *   Request headers.
+   * @param string $kind
+   *   The expected kind.
+   */
+  #[DataProvider('providerKind')]
+  public function testKind(string $uri, string $method, array $headers, string $kind): void {
+    $request = Request::create($uri, $method);
+    foreach ($headers as $name => $value) {
+      $request->headers->set($name, $value);
+    }
+    $this->assertSame($kind, RequestDescriber::kind($request));
+  }
+
+  /**
+   * Provides requests and their kinds.
+   *
+   * @return array<string, array{string, string, array<string, string>, string}>
+   *   Test cases.
+   */
+  public static function providerKind(): array {
+    return [
+      'page' => ['/node/1', 'GET', [], 'page'],
+      'form' => ['/node/add', 'POST', [], 'form'],
+      'htmx header' => ['/acme', 'GET', ['HX-Request' => 'true'], 'htmx'],
+      'htmx wrapper' => ['/acme?_wrapper_format=drupal_htmx', 'GET', [], 'htmx'],
+      'ajax wrapper' => ['/acme?_wrapper_format=drupal_ajax', 'POST', [], 'ajax'],
+      'ajax form' => ['/acme?ajax_form=1', 'POST', [], 'ajax'],
+      'dialog' => ['/acme?_wrapper_format=drupal_dialog.off_canvas', 'GET', [], 'dialog'],
+      'modal' => ['/acme?_wrapper_format=drupal_modal', 'GET', [], 'dialog'],
+      'json format' => ['/node/1?_format=json', 'GET', [], 'api'],
+      'json:api' => ['/jsonapi/node/article', 'GET', ['Accept' => 'application/vnd.api+json'], 'api'],
+      'token' => ['/acme', 'GET', ['X-Request-Inspector' => 'ri1.a.b'], 'api'],
+      'xhr' => ['/acme', 'GET', ['X-Requested-With' => 'XMLHttpRequest'], 'ajax'],
+      'browser accept' => [
+        '/acme',
+        'GET',
+        ['Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'],
+        'page',
+      ],
+      'xml client' => ['/acme', 'GET', ['Accept' => 'application/xml'], 'api'],
+      'json body' => ['/acme', 'POST', ['Content-Type' => 'application/json; charset=utf-8'], 'api'],
+    ];
+  }
+
+  /**
+   * Tests that secret query parameters are redacted, and others kept.
+   */
+  public function testRedactQuery(): void {
+    $this->assertSame('sku=acme-1&token=%5Bredacted%5D&page=2', RequestDescriber::redactQuery('sku=acme-1&token=s3cret&page=2'));
+    $this->assertSame('api_key=%5Bredacted%5D&Password=%5Bredacted%5D&q', RequestDescriber::redactQuery('api_key=abc&Password=hunter2&q'));
+    $this->assertSame('', RequestDescriber::redactQuery(''));
+    $request = Request::create('/search?keys=northwind&hash=abc123');
+    // Symfony normalizes the query string, sorting its parameters.
+    $this->assertSame('/search?hash=%5Bredacted%5D&keys=northwind', RequestDescriber::uri($request));
+  }
+
+  /**
+   * Tests that credentials and cookies never reach the profile.
+   */
+  public function testHeaders(): void {
+    $headers = new HeaderBag([
+      'Authorization' => 'Basic ZGV2OnBhc3M=',
+      'Cookie' => 'SESSabc=123',
+      'X-Request-Inspector' => 'ri1.token.sig',
+      'X-CSRF-Token' => 'abc',
+      'Accept' => 'text/html',
+    ]);
+    $result = RequestDescriber::headers($headers);
+    $this->assertSame('[redacted]', $result['authorization']);
+    $this->assertSame('[redacted]', $result['cookie']);
+    $this->assertSame('[redacted]', $result['x-request-inspector']);
+    $this->assertSame('[redacted]', $result['x-csrf-token']);
+    $this->assertSame('text/html', $result['accept']);
+
+    $response = new Response('Acme', 200);
+    $response->headers->set('Set-Cookie', 'SESSabc=secret-value; path=/; HttpOnly');
+    $response->headers->set('Location', 'https://example.test/acme?token=northwind-value');
+    $described = RequestDescriber::response($response);
+    $this->assertSame('SESSabc=[redacted]', $described['headers']['set-cookie']);
+    $this->assertSame('https://example.test/acme?token=%5Bredacted%5D', $described['headers']['location']);
+    $this->assertSame(4, $described['size']);
+  }
+
+  /**
+   * Tests that credentials are redacted by value, whatever the header.
+   *
+   * Symfony decodes a Basic Authorization header into PHP_AUTH_USER and
+   * PHP_AUTH_PW, which are dropped altogether.
+   */
+  public function testCredentialsByValue(): void {
+    $request = Request::create('/acme', 'GET', [], [], [], [
+      'HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('dev:northwind-password'),
+      'HTTP_X_AUTH' => 'Bearer acme-bearer-value',
+      'HTTP_X_CUSTOM' => 'Digest username="dev", response="acme-digest-value"',
+      'HTTP_X_JWT' => 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhY21lIn0.signature',
+      'HTTP_X_SHOPIFY_HMAC_SHA256' => 'acme-hmac-value',
+      'HTTP_REFERER' => 'https://example.test/node/1?api_key=acme-key-value',
+      'HTTP_ACCEPT' => 'text/html',
+    ]);
+    $result = RequestDescriber::headers($request->headers);
+    $this->assertArrayNotHasKey('php-auth-user', $result);
+    $this->assertArrayNotHasKey('php-auth-pw', $result);
+    $this->assertSame('[redacted]', $result['authorization']);
+    $this->assertSame('[redacted]', $result['x-auth']);
+    $this->assertSame('[redacted]', $result['x-custom']);
+    $this->assertSame('[redacted]', $result['x-jwt']);
+    $this->assertSame('[redacted]', $result['x-shopify-hmac-sha256']);
+    $this->assertSame('https://example.test/node/1?api_key=%5Bredacted%5D', $result['referer']);
+    $this->assertSame('text/html', $result['accept']);
+    $everything = serialize($result);
+    foreach (['northwind-password', 'acme-bearer-value', 'acme-digest-value', 'acme-hmac-value', 'acme-key-value'] as $secret) {
+      $this->assertStringNotContainsString($secret, $everything);
+    }
+  }
+
+  /**
+   * Tests that core's paths with a secret in them are redacted.
+   */
+  public function testSecretPaths(): void {
+    $reset = Request::create('/user/reset/2/1700000000/acmeHashValue/login?destination=acme');
+    $this->assertSame('/user/reset/[redacted]?destination=acme', RequestDescriber::uri($reset));
+    $this->assertSame('/fr/cron/[redacted]', RequestDescriber::uri(Request::create('/fr/cron/acmeCronKey')));
+    // Any one leading segment counts as a language prefix, custom prefixes
+    // included, so "/blog/cron/jobs" loses its last part too: the safe way
+    // to be wrong. Deeper paths are left alone.
+    $this->assertSame('/blog/cron/[redacted]', RequestDescriber::uri(Request::create('/blog/cron/jobs')));
+    $this->assertSame('/blog/archive/cron/jobs', RequestDescriber::uri(Request::create('/blog/archive/cron/jobs')));
+    $this->assertSame('https://example.test/cron/[redacted]', RequestDescriber::redactUrl('https://example.test/cron/acmeCronKey'));
+    $after = Request::create('http://example.test/user/2');
+    $after->headers->set('Referer', 'http://example.test/user/reset/2/1700000000/acmeHashValue/login');
+    $this->assertSame('/user/reset/[redacted]', RequestDescriber::parentPath($after));
+  }
+
+  /**
+   * Tests that URLs inside error messages are redacted.
+   */
+  public function testUrlsInText(): void {
+    $text = 'cURL error 28: Operation timed out for https://api.example.test/v1/stock?api_key=acme-key-value';
+    $this->assertSame('cURL error 28: Operation timed out for https://api.example.test/v1/stock?api_key=%5Bredacted%5D', RequestDescriber::redactUrlsIn($text));
+  }
+
+  /**
+   * Tests that outbound URLs lose credentials and secret parameters.
+   */
+  public function testRedactUrl(): void {
+    $this->assertSame('https://[redacted]@example.test:8443/stock?sku=acme-1&token=%5Bredacted%5D', RequestDescriber::redactUrl('https://user:pass@example.test:8443/stock?sku=acme-1&token=s3cret'));
+    $this->assertSame('https://example.test/', RequestDescriber::redactUrl('https://example.test/'));
+  }
+
+  /**
+   * Tests the path of the page a request came from.
+   */
+  public function testParentPath(): void {
+    $request = Request::create('http://example.test/acme');
+    $request->headers->set('Referer', 'http://example.test/node/1?token=abc');
+    $this->assertSame('/node/1?token=%5Bredacted%5D', RequestDescriber::parentPath($request));
+    $request->headers->set('Referer', 'https://elsewhere.test/page');
+    $this->assertNull(RequestDescriber::parentPath($request));
+    $request->headers->set('HX-Current-URL', 'http://example.test/northwind');
+    $this->assertSame('/northwind', RequestDescriber::parentPath($request));
+    $request->headers->remove('HX-Current-URL');
+    $request->headers->remove('Referer');
+    $this->assertNull(RequestDescriber::parentPath($request));
+  }
+
+  /**
+   * Tests truncation that never splits a character.
+   */
+  public function testTruncate(): void {
+    $this->assertSame('Acme', RequestDescriber::truncate('Acme', 10));
+    $truncated = RequestDescriber::truncate(str_repeat('é', 10), 9);
+    $this->assertLessThanOrEqual(9, strlen($truncated));
+    $this->assertTrue(mb_check_encoding($truncated, 'UTF-8'));
+    $this->assertStringEndsWith('…', $truncated);
+  }
+
+}

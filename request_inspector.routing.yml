@@ -1,0 +1,58 @@
+request_inspector.list:
+  path: '/admin/reports/request-inspector'
+  defaults:
+    _controller: '\Drupal\request_inspector\Controller\ProfileController::list'
+    _title: 'Request inspector'
+  requirements:
+    _permission: 'use request inspector'
+  options:
+    no_cache: TRUE
+
+request_inspector.recent:
+  path: '/admin/reports/request-inspector/recent'
+  defaults:
+    _controller: '\Drupal\request_inspector\Controller\ProfileController::recent'
+  methods: [GET]
+  requirements:
+    _permission: 'use request inspector'
+  options:
+    no_cache: TRUE
+
+request_inspector.profile:
+  path: '/admin/reports/request-inspector/{token}'
+  defaults:
+    _controller: '\Drupal\request_inspector\Controller\ProfileController::view'
+    _title_callback: '\Drupal\request_inspector\Controller\ProfileController::title'
+  requirements:
+    _permission: 'use request inspector'
+    token: '[A-Za-z0-9_-]{16,64}'
+  options:
+    no_cache: TRUE
+
+request_inspector.probe:
+  path: '/admin/reports/request-inspector/{capture}/check'
+  defaults:
+    _controller: '\Drupal\request_inspector\Controller\ProfileController::probe'
+  methods: [GET]
+  requirements:
+    _permission: 'use request inspector'
+    _csrf_token: 'TRUE'
+    capture: '[A-Za-z0-9_-]{16,64}'
+  options:
+    no_cache: TRUE
+
+request_inspector.settings:
+  path: '/admin/config/development/request-inspector'
+  defaults:
+    _form: '\Drupal\request_inspector\Form\SettingsForm'
+    _title: 'Request inspector'
+  requirements:
+    _permission: 'administer request inspector'
+
+request_inspector.reset:
+  path: '/admin/config/development/request-inspector/reset'
+  defaults:
+    _form: '\Drupal\request_inspector\Form\ResetForm'
+    _title: 'Turn the request inspector off for everyone'
+  requirements:
+    _permission: 'administer request inspector'

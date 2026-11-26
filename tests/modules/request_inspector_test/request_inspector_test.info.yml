@@ -1,0 +1,8 @@
+name: 'Request Inspector test'
+type: module
+description: 'Pages with known cacheability problems, and a fake HTTP handler, for testing the request inspector.'
+package: Testing
+core_version_requirement: ^11.3 || ^12
+hidden: true
+dependencies:
+  - request_inspector:request_inspector

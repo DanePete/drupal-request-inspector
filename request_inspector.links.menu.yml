@@ -1,0 +1,11 @@
+request_inspector.list:
+  title: 'Request inspector'
+  description: 'Capture your own requests: database queries, cacheability, outbound calls, errors and timing.'
+  route_name: request_inspector.list
+  parent: system.admin_reports
+
+request_inspector.settings:
+  title: 'Request inspector'
+  description: 'Capture limits and retention for the request inspector.'
+  route_name: request_inspector.settings
+  parent: system.admin_config_development

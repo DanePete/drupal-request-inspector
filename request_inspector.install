@@ -1,0 +1,24 @@
+<?php
+
+/**
+ * @file
+ * Install and uninstall functions for the Request Inspector module.
+ *
+ * Kept procedural because hook_uninstall() cannot be implemented in a hook
+ * class.
+ */
+
+declare(strict_types=1);
+
+use Drupal\request_inspector\Activation\ActivationManager;
+use Drupal\request_inspector\Profile\ProfileStorage;
+
+/**
+ * Implements hook_uninstall().
+ */
+function request_inspector_uninstall(bool $is_syncing): void {
+  // Captured requests live in expirable key-value storage, which uninstalling
+  // a module does not clear. Configuration is removed by core.
+  \Drupal::service(ProfileStorage::class)->deleteAll();
+  \Drupal::state()->delete(ActivationManager::EPOCH_STATE_KEY);
+}

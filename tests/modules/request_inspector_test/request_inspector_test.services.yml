@@ -1,0 +1,32 @@
+services:
+  request_inspector_test.fake_http_handler:
+    class: Drupal\request_inspector_test\FakeHttpHandler
+  Drupal\request_inspector_test\EventSubscriber\PeakMemorySubscriber:
+    tags:
+      - { name: event_subscriber }
+  Drupal\request_inspector_test\EventSubscriber\TestSubscriber:
+    arguments: ['@state', '@database', '@logger.factory']
+    tags:
+      - { name: event_subscriber }
+  # Either side of the inspector's middleware (priority 45).
+  request_inspector_test.check_timer.outer:
+    class: Drupal\request_inspector_test\StackMiddleware\CheckTimer
+    arguments: [true, 'check']
+    tags:
+      - { name: http_middleware, priority: 46 }
+  request_inspector_test.check_timer.inner:
+    class: Drupal\request_inspector_test\StackMiddleware\CheckTimer
+    arguments: [false, 'check']
+    tags:
+      - { name: http_middleware, priority: 44 }
+  # The same, with nothing in between: the cost of the measurement itself.
+  request_inspector_test.hop_timer.outer:
+    class: Drupal\request_inspector_test\StackMiddleware\CheckTimer
+    arguments: [true, 'hop']
+    tags:
+      - { name: http_middleware, priority: 48 }
+  request_inspector_test.hop_timer.inner:
+    class: Drupal\request_inspector_test\StackMiddleware\CheckTimer
+    arguments: [false, 'hop']
+    tags:
+      - { name: http_middleware, priority: 47 }

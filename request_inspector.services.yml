@@ -1,0 +1,67 @@
+parameters:
+  # The events whose listeners are timed one by one while a request is
+  # inspected. Every listener of these events is wrapped for inspected requests
+  # only. Override in a site's services.yml to measure more events.
+  request_inspector.timed_events:
+    - kernel.request
+    - kernel.controller
+    - kernel.controller_arguments
+    - kernel.view
+    - kernel.response
+    - kernel.finish_request
+    - kernel.exception
+    # Not kernel.terminate: a capture ends where kernel.terminate begins, so
+    # work done after the response (automated cron, for one) is not in it.
+
+services:
+  _defaults:
+    autowire: true
+
+  logger.channel.request_inspector:
+    parent: logger.channel_base
+    arguments: ['request_inspector']
+
+  # The only service that runs on requests nobody inspects. It sits inside the
+  # session middleware (50), so the session has been read, and inside Page
+  # Cache (200), so cached anonymous pages never reach it.
+  Drupal\request_inspector\StackMiddleware\InspectorMiddleware:
+    tags:
+      - { name: http_middleware, priority: 45 }
+
+  Drupal\request_inspector\InspectionContext: {}
+  Drupal\request_inspector\Activation\ActivationManager: {}
+  Drupal\request_inspector\Profiler: {}
+  Drupal\request_inspector\Profile\CallerResolver: {}
+  Drupal\request_inspector\Profile\ProfileBuilder: {}
+  Drupal\request_inspector\Profile\ProfileStorage: {}
+  Drupal\request_inspector\Cache\RenderNodeLabeler: {}
+  Drupal\request_inspector\Cache\AnonymousProbe: {}
+  Drupal\request_inspector\Display\Messages: {}
+  Drupal\request_inspector\Display\ProfileView: {}
+  Drupal\request_inspector\Display\RecentList: {}
+
+  Drupal\request_inspector\Cache\PolicyInspector:
+    autowire: false
+    arguments:
+      - '@page_cache_request_policy'
+      - '@page_cache_response_policy'
+      - '@?dynamic_page_cache_request_policy'
+      - '@?dynamic_page_cache_response_policy'
+      - !tagged_iterator page_cache_request_policy
+      - !tagged_iterator page_cache_response_policy
+      - !tagged_iterator dynamic_page_cache_request_policy
+      - !tagged_iterator dynamic_page_cache_response_policy
+      - '@session_configuration'
+
+  Drupal\request_inspector\Collector\DatabaseCollector: {}
+  Drupal\request_inspector\Collector\ErrorCollector: {}
+  Drupal\request_inspector\Collector\LogCollector: {}
+  Drupal\request_inspector\Collector\EventCollector: {}
+  Drupal\request_inspector\Collector\HookCollector: {}
+  Drupal\request_inspector\Collector\CacheCollector: {}
+  # Outbound HTTP calls: Guzzle middleware must be in the handler stack before
+  # a client is built, so it is registered like any other and checks for an
+  # inspection on each call.
+  Drupal\request_inspector\Collector\HttpClientMiddleware:
+    tags:
+      - { name: http_client_middleware }

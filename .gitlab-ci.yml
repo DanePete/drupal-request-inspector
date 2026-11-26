@@ -1,0 +1,96 @@
+################
+# GitLabCI template for Drupal projects.
+#
+# This template is designed to give any Contrib maintainer everything they need to test, without requiring modification.
+# It is also designed to keep up to date with Core Development automatically through the use of include files that can be centrally maintained.
+# As long as you include the project, ref and three files below, any future updates added by the Drupal Association will be used in your
+# pipelines automatically. However, you can modify this template if you have additional needs for your project.
+# The full documentation is on https://project.pages.drupalcode.org/gitlab_templates/
+################
+
+# For information on alternative values for 'ref' see https://project.pages.drupalcode.org/gitlab_templates/info/templates-version/
+# To test a Drupal 7 project, change the first include filename from .main.yml to .main-d7.yml
+include:
+  - project: $_GITLAB_TEMPLATES_REPO
+    ref: $_GITLAB_TEMPLATES_REF
+    file:
+      - '/includes/include.drupalci.main.yml'
+      - '/includes/include.drupalci.variables.yml'
+      - '/includes/include.drupalci.workflows.yml'
+#
+################
+# Pipeline configuration variables are defined with default values and descriptions in the file
+# https://git.drupalcode.org/project/gitlab_templates/-/blob/main/includes/include.drupalci.variables.yml
+################
+variables:
+  OPT_IN_TEST_NEXT_MAJOR: '1'
+  OPT_IN_TEST_PREVIOUS_MINOR: '1'
+  OPT_IN_TEST_MAX_PHP: '1'
+  # Run the request_inspector group only. The overhead benchmark and the
+  # design-review screenshots (group request_inspector_benchmark, in
+  # tests/src/Benchmark) are run by hand.
+  _PHPUNIT_TESTGROUPS: 'request_inspector'
+  _PHPUNIT_EXTRA: '--group request_inspector'
+  # Also run the tests on PostgreSQL and SQLite, as well as the default
+  # MariaDB. gitlab_templates has no variable for this, so the jobs below
+  # follow the pattern Search API uses.
+  OPT_IN_TEST_POSTGRES: '1'
+  OPT_IN_TEST_SQLITE: '1'
+
+.opt-in-postgres-rule: &opt-in-postgres-rule
+  if: '$OPT_IN_TEST_POSTGRES != "1"'
+  when: never
+
+composer (postgres):
+  extends: .composer-base
+  rules:
+    - *opt-in-postgres-rule
+    - when: always
+  variables:
+    _TARGET_DB_VERSION: $CORE_PGSQL_MIN
+    _TARGET_DB_TYPE: $POSTGRESQL
+
+phpunit (postgres):
+  extends: phpunit
+  services:
+    - !reference [.with-database]
+    - !reference [.with-chrome]
+  rules:
+    - *opt-in-postgres-rule
+    - !reference [.skip-phpunit-rule]
+    - !reference [.phpunit-tests-exist-rule]
+    - when: on_success
+  needs:
+    - 'composer (postgres)'
+  variables:
+    _TARGET_DB_VERSION: $CORE_PGSQL_MIN
+    _TARGET_DB_TYPE: $POSTGRESQL
+
+.opt-in-sqlite-rule: &opt-in-sqlite-rule
+  if: '$OPT_IN_TEST_SQLITE != "1"'
+  when: never
+
+composer (sqlite):
+  extends: .composer-base
+  rules:
+    - *opt-in-sqlite-rule
+    - when: always
+  variables:
+    _TARGET_DB_VERSION: $CORE_SQLITE_MIN
+    _TARGET_DB_TYPE: $SQLITE
+
+phpunit (sqlite):
+  extends: phpunit
+  services:
+    - !reference [.with-database]
+    - !reference [.with-chrome]
+  rules:
+    - *opt-in-sqlite-rule
+    - !reference [.skip-phpunit-rule]
+    - !reference [.phpunit-tests-exist-rule]
+    - when: on_success
+  needs:
+    - 'composer (sqlite)'
+  variables:
+    _TARGET_DB_VERSION: $CORE_SQLITE_MIN
+    _TARGET_DB_TYPE: $SQLITE

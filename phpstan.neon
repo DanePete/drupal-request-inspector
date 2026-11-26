@@ -1,0 +1,11 @@
+parameters:
+  level: 8
+  fileExtensions:
+    - php
+    - module
+    - inc
+    - install
+  reportUnmatchedIgnoredErrors: false
+  ignoreErrors:
+    # new static() is the Drupal convention for create() factories.
+    - identifier: new.static

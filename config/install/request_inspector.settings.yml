@@ -1,0 +1,10 @@
+activation_minutes: 60
+retention_minutes: 60
+profiles_per_user: 50
+max_profile_kb: 1024
+max_queries: 1000
+slow_query_ms: 50
+slow_http_ms: 1000
+record_query_arguments: true
+record_backtraces: true
+server_timing: true

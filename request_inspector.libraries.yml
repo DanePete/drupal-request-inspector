@@ -1,0 +1,10 @@
+inspector:
+  css:
+    component:
+      css/request-inspector.css: {}
+  js:
+    js/request-inspector.js: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+    - core/once

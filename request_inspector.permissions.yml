@@ -1,0 +1,9 @@
+use request inspector:
+  title: 'Use the request inspector'
+  description: 'Turn the inspector on for your own requests and read what it captured. Captured requests contain database queries with their values, request headers and log messages, so give this only to trusted developers.'
+  restrict access: true
+
+administer request inspector:
+  title: 'Administer the request inspector'
+  description: 'Change capture limits, turn the inspector off for everyone and delete every captured request.'
+  restrict access: true

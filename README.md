@@ -1,0 +1,338 @@
+# Request Inspector
+
+## Contents of this file
+
+- Introduction
+- Requirements
+- Installation
+- Configuration
+- Usage
+- Architecture
+- API
+- Troubleshooting
+- FAQ
+- Maintainers
+
+## Introduction
+
+Request Inspector shows a developer what happened during their own requests,
+on any site, including a live one:
+
+- **Cacheability, in plain words.** Why Dynamic Page Cache did or did not store
+  the page, what Page Cache does for anonymous visitors, and what the
+  Cache-Control header tells browsers and CDNs. It names the blocks, entities,
+  views and elements responsible (the part with max-age 0, the part that varies
+  per user, who triggered the page cache kill switch), and lists what became a
+  placeholder and why. "Check as an anonymous visitor" renders the same URL
+  logged out, without logging you out.
+- **Database queries:** count and time, duplicates, the same query repeated
+  with different values (the usual sign of loading things one at a time), slow
+  and failed queries, and the code and module that ran each one.
+- **Outbound HTTP calls** made through Drupal's HTTP client, with their timing,
+  status and timeout; slow calls and calls without a safe timeout are flagged.
+- **PHP errors and deprecations**, including the silenced deprecations a
+  Drupal 12 upgrade needs to see, grouped by the code that calls the deprecated
+  API.
+- **Log entries** written during the request, **memory**, and the time spent in
+  each **kernel event listener**. With an opt-in setting, each **hook
+  implementation** is timed too.
+- AJAX and HTMX requests are captured like pages. A **Server-Timing** header
+  puts the totals in the browser's developer tools and in API clients' hands.
+
+It is built to be safe on a live site:
+
+- It is off for everyone. A developer with a restricted permission turns it on
+  for their own requests, for a limited time. Every other request costs one
+  cheap check of a header and of session data already in memory: measured
+  inside real requests, about 3 µs for a visitor and 6 µs for a logged-in
+  user, most of it the first use in the request of the header and session
+  objects, which core itself uses moments later. Pages take milliseconds.
+  Cached anonymous pages never reach it at all.
+- The inspected page's markup is never changed. Captures are read on a
+  separate page, so neither the page nor its cache entries change.
+- What is captured is capped per request, kept in expirable storage, and
+  removed automatically. Never stored: credentials (the Authorization header,
+  the password PHP decodes from it, and any value carrying Basic, Bearer,
+  Digest or similar credentials or a JSON Web Token, whatever the header is
+  called), cookies, CSRF tokens, session identifiers and session data (values
+  of queries on the sessions table, table prefix or not), parameters named like
+  keys or tokens in any URL, and the secret part of core's one-time login and
+  cron URLs. Secrets in the paths of other modules' pages or of outbound
+  calls cannot be recognized, and are stored as they are.
+- A capture covers the request up to the end of its response. Work done after
+  the response, such as automated cron, belongs to no request in particular
+  and is left out.
+
+## Requirements
+
+Drupal 11.3 or later, or Drupal 12. No other modules are required. Dynamic Page
+Cache and Internal Page Cache are explained when they are enabled. Drush 13 is
+optional, for the commands below.
+
+## Installation
+
+Install as you would normally install a contributed Drupal module. For further
+information, see
+[Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
+
+```
+composer require drupal/request_inspector
+drush pm:install request_inspector
+```
+
+## Configuration
+
+1. Give trusted developers the **Use the request inspector** permission.
+   Captures contain database queries with their values, request headers and
+   log messages, so it is marked as restricted.
+2. Optionally, adjust the limits at **Configuration » Development » Request
+   inspector** (`/admin/config/development/request-inspector`), which needs
+   **Administer the request inspector**:
+   - how long the inspector stays on once turned on (default 60 minutes);
+   - how long captures are kept (60 minutes) and how many per developer (50);
+   - the largest size one capture may take (1 MB) and the number of queries
+     recorded in full (1,000);
+   - the thresholds for slow queries (50 ms) and slow outbound calls (1 s);
+   - whether query values, call stacks and the Server-Timing header are
+     recorded or sent.
+3. Optionally, turn on hook timing in `settings.php`. It adds one check to
+   every hook call on the site, for everyone, which is why it is not on by
+   default:
+
+   ```php
+   $settings['request_inspector_hook_timing'] = TRUE;
+   ```
+
+## Usage
+
+1. Go to **Reports » Request inspector** (`/admin/reports/request-inspector`)
+   and press **Turn on**.
+2. Use the site in another tab or window. Each request you make, AJAX and HTMX
+   calls included, appears on the Request inspector page as it happens. The
+   list can be paused, and new captures are announced to screen readers.
+3. Open a capture to read it. The **Cacheability** section explains each cache
+   layer. Enter a path and press **Check as an anonymous visitor** to see what
+   anonymous visitors get.
+4. Press **Turn off** when you are done, or let it turn itself off.
+
+Inspected responses carry three headers: `X-Request-Inspector-Token`,
+`X-Request-Inspector-Url` (the capture's page) and `Server-Timing`.
+
+### API clients and scripts
+
+A client without a browser session (curl, a decoupled front end, a test
+script) sends a token in the `X-Request-Inspector` header, together with its
+usual credentials. The token names your account and only works on requests
+authenticated as you. Create one on the Request inspector page, or with Drush:
+
+```
+TOKEN=$(drush request-inspector:token dev)
+curl -sI -u dev -H "X-Request-Inspector: $TOKEN" https://example.test/node/1
+drush request-inspector:show dev <token from the response> --format=json
+```
+
+That makes a performance budget scriptable: request a page, read the capture,
+and fail the build if the query count or the time is over budget.
+
+### Drush commands
+
+| Command | What it does |
+|---|---|
+| `request-inspector:status` | Settings, and how many captures are stored. |
+| `request-inspector:token <user>` | Prints a token for that user's API requests. `--minutes` sets its lifetime. |
+| `request-inspector:list <user>` | Lists a user's captures. |
+| `request-inspector:show <user> <token>` | Prints a capture's summary, or all of it with `--full`. |
+| `request-inspector:reset` | Turns the inspector off for everyone and deletes every capture. `--keep-captures` keeps them. |
+
+## Architecture
+
+### Activation, and the cheap check
+
+A middleware (`InspectorMiddleware`, priority 45) is the only code that runs on
+requests nobody is inspecting. It sits inside the session middleware, so the
+session has already been read, and inside Page Cache, so cached anonymous pages
+never reach it. It looks for the `X-Request-Inspector` header among the web
+server's variables, and for a flag in the session, only if the session has
+really been started (an anonymous visitor's is not). Both are lookups in
+memory, made with methods earlier middlewares have already used, so a request
+pays little more than the call itself. Everything else is injected as a
+service closure and is never constructed on those requests, and no other
+class of the module is loaded. The anonymous check's own route is recognized
+here too, so the render observers can be in place before anything renders.
+
+A browser activation is a flag in the developer's own session, holding their
+user ID, an expiry time and an epoch. A token for API clients carries the same
+three, signed with an HMAC keyed on the site's private key and hash salt.
+Raising the epoch (the "turn off for everyone" form, or Drush) switches off
+every activation at once.
+
+An activation is only a claim. Just after authentication, the profiler checks
+that the logged-in account is the one named and still has the permission;
+otherwise it stops and keeps nothing.
+
+### Collecting without paying for it
+
+Nothing is registered in advance. When an inspection starts, the profiler:
+
+- enables core's database statement events (`Database::startLog()`, ending its
+  own logging key at once so core keeps no second copy) and listens to them;
+- installs an error handler in front of Drupal's, which records each error and
+  passes it on unchanged;
+- adds a logger to the logger factory;
+- swaps the render cache and placeholder generator in the container for
+  observers, before the renderer exists. The observers pass every call to the
+  same instances, so behavior never changes;
+- replaces each kernel event listener with a timed wrapper through the event
+  dispatcher's public API, keeping order and priorities;
+- adds its own listeners at the points it needs: just after authentication and
+  routing, either side of Dynamic Page Cache, and at the start of
+  kernel.terminate.
+
+All of it is removed again when the capture is stored. Two pieces are always
+present, because they must exist before a request starts:
+
+- A Guzzle middleware, which adds one property read to each outbound call.
+- A subclass of core's page cache kill switch, whose `trigger()` checks for an
+  observer. Almost no request calls it.
+
+Hook timing needs a subclass of core's module handler, which would add a check
+to every hook call, so it is only swapped in when `settings.php` asks for it.
+Each class swap happens only while the service still has core's own class; a
+site that replaced one keeps its replacement, and the status report says what
+cannot be shown.
+
+### Explaining cacheability
+
+The renderer asks the render cache for every element with cache keys before
+rendering it, and hands it back with its children's cacheability afterwards.
+Those two calls bracket each cacheable subtree, so the observers rebuild the
+tree of blocks, entities and views. The placeholder generator is asked about
+every element before it renders, which shows each element's own cacheability
+too, so uncacheable elements without cache keys (a form, a messages element)
+are found and placed inside the subtree that contains them.
+
+Snapshots are taken of the response just before and after Dynamic Page Cache
+judges it, and its own test is repeated step by step on the same response.
+Page Cache's and Dynamic Page Cache's policies are asked as a whole, for the
+authoritative answer, and rule by rule, using the same service tags the chains
+are built from. `CacheabilityExplainer` then works out the verdicts and
+findings from these plain arrays; it is pure logic and unit tested. The text is
+produced when a capture is displayed, so it is in the reader's language.
+
+The anonymous check runs on a route of its own, reached with a CSRF token
+from the form on the capture page. Core creates the renderer before any
+controller runs, so for that route only, the middleware puts the render
+observers in place before the request is handled; the check then sees the
+whole render and can name the blocks, entities and elements responsible. It
+handles the URL as a sub-request inside that request, with the account
+switched to anonymous, no cookies and a throwaway session. It never makes an
+HTTP request, so it cannot reach another host. Page Cache acts only on main
+requests, so it neither serves nor stores the check.
+Dynamic Page Cache is told, by a request policy rule added only for the check,
+to render the page afresh. The kill switch is released for the check and
+restored afterwards, and messages the page adds are removed. Anything the page
+writes straight into the developer's own session through the session service
+is reported, then undone.
+
+### Storage
+
+A capture ends, and is stored, as kernel.terminate starts: after the response
+has been sent (BigPipe's streamed placeholders included), and before any other
+work done after the response, such as automated cron, which belongs to no
+request in particular and stays out of the capture. It is stored in
+expirable key-value storage under its random token. A small summary goes in a
+collection of the owner's own, so the list never loads full captures. The hard
+cap on size is enforced by giving up detail in a fixed order (query values,
+then call stacks, then all but the slowest 200 queries, then long lists, then
+the details), and the capture says what was left out. If PHP stops before
+kernel.terminate, a shutdown function stores what was recorded, with the fatal
+error.
+
+## API
+
+The module dispatches two events, only on inspected requests:
+
+- `Drupal\request_inspector\Event\InspectionStartedEvent`: an inspection is
+  confirmed for this request. Start collecting data of your own.
+- `Drupal\request_inspector\Event\ProfileCollectedEvent`: the capture is
+  complete. Call `addSection()` to add a table to it, or read it.
+
+See `request_inspector.api.php` for an example. The kernel events whose
+listeners are timed are listed in the `request_inspector.timed_events`
+container parameter; override it in a site's `services.yml` to time others.
+
+## Troubleshooting
+
+**Nothing is captured.** Check that you have the permission and that the
+Request inspector page says it is on. Requests for the inspector's own pages
+are never captured. If you turned it on and then logged in as someone else in
+the same browser, turn it on again.
+
+**"The renderer had started before the inspector".** A module used the
+renderer before the request reached the inspector, so parts of the page could
+not be seen one by one. The verdicts are still right.
+
+**The kill switch caller is unknown.** Another module replaced the page cache
+kill switch service; the status report says so.
+
+**Module paths look absolute, or a module is not named.** Files are reported
+by their real path. Modules symlinked into the site (as Composer path
+repositories do) are mapped back to their path under the web root; other
+files outside it are shown as they are.
+
+**A capture says it was too big to store in full.** Raise the size limit on the
+settings page, or lower the number of queries recorded in full.
+
+**API requests are not captured.** The token must be sent together with the
+same account's credentials, and must not have expired. A token stops working
+when anyone turns the inspector off for everyone.
+
+**A response has no inspector headers.** They are left off any response a
+cache could keep for someone else: one marked publicly cacheable, or one
+Page Cache could store. The request is still captured, and its capture says
+why.
+
+**The status report warns about permissions.** The inspector is for a few
+trusted developers. It refuses the anonymous account, and the status report
+flags its permissions granted to the anonymous or authenticated role.
+
+## FAQ
+
+**Is it really safe on a live site?** On requests nobody inspects, it runs one
+check of a header and of session data already in memory. Inspection itself
+costs the inspected developer about 15 µs per database query (measured; about
+6 µs of that is core's own query events, and about 6 µs the call stacks,
+which can be turned off) and about 1.5 KB of memory per recorded query, and
+nobody else anything. The capture is stored after the response
+has been sent. The inspected page's body is never changed.
+
+**Does turning it on change what I am measuring?** Slightly: recording call
+stacks costs a little time per query, and the capture itself takes some
+memory. Cacheability is measured exactly, because the inspector only observes
+the render pipeline and never adds anything to the page.
+
+**Why not inject a toolbar into the page, like other profilers?** Changing the
+page would change its cacheability and its cache entries, which is what the
+module exists to explain.
+
+**Why is hook timing opt-in?** Timing each implementation means replacing
+core's module handler for every request, which is a cost everyone would pay.
+
+**Which databases, hosts and themes does it work with?** Any database
+Drupal supports: it issues no SQL of its own and keeps captures in core's
+key-value store. It writes no files, so read-only file systems are fine. It
+renders nothing into the site's own pages, and its admin pages use core's
+form, table and details elements, so they follow the admin theme. Times
+follow each user's time zone, and right-to-left languages are supported. On
+a multisite installation each site keeps its own captures.
+
+**Does it work behind a CDN or Varnish?** Yes. Activation lives in the session
+or a request header, never in a cookie of its own that a CDN might strip, and
+inspected requests are always authenticated.
+
+## Maintainers
+
+- Dane Petersen - [deadnorth](https://www.drupal.org/u/deadnorth)
+
+This module is developed with AI assistance and reviewed and tested by the
+maintainer.

@@ -1,0 +1,89 @@
+request_inspector_test.cacheable:
+  path: '/request-inspector-test/cacheable'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::cacheable'
+    _title: 'Cacheable'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.uncacheable:
+  path: '/request-inspector-test/uncacheable'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::uncacheable'
+    _title: 'Uncacheable'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.user_context:
+  path: '/request-inspector-test/user-context'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::userContext'
+    _title: 'Per user'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.lazy:
+  path: '/request-inspector-test/lazy'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::lazy'
+    _title: 'Lazy'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.message:
+  path: '/request-inspector-test/message'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::message'
+    _title: 'Message'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.noisy:
+  path: '/request-inspector-test/noisy'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::noisy'
+    _title: 'Noisy'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.api:
+  path: '/request-inspector-test/api'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::api'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+  options:
+    _auth: ['basic_auth', 'cookie']
+
+request_inspector_test.session:
+  path: '/request-inspector-test/session'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::session'
+    _title: 'Recently viewed'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.heavy:
+  path: '/request-inspector-test/heavy'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::heavy'
+    _title: 'Heavy'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'
+
+request_inspector_test.public:
+  path: '/request-inspector-test/public'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::publicResponse'
+  requirements:
+    # Open on purpose: a response a CDN may keep, whoever asks for it.
+    _access: 'TRUE'

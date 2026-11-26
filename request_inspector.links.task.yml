@@ -1,0 +1,9 @@
+request_inspector.settings:
+  title: 'Settings'
+  route_name: request_inspector.settings
+  base_route: request_inspector.settings
+
+request_inspector.reset:
+  title: 'Turn off for everyone'
+  route_name: request_inspector.reset
+  base_route: request_inspector.settings
