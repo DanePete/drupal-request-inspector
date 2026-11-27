@@ -205,6 +205,7 @@ final class RequestDescriber {
    * Identifiers ("created") and keywords are never touched, so a secret
    * that is also a column name leaves the statement readable. Values reach
    * a statement as placeholders anyway, and are scrubbed with its arguments.
+   * A literal left open at the end, as by truncation, is scrubbed too.
    *
    * @param string $sql
    *   The statement.
@@ -212,7 +213,7 @@ final class RequestDescriber {
    *   The secrets, longest first.
    */
   public static function scrubSql(string $sql, array $secrets): string {
-    return preg_replace_callback("/'(?:[^'\\\\]|\\\\.|'')*'/s", static fn (array $match) => self::scrub($match[0], $secrets), $sql) ?? $sql;
+    return preg_replace_callback("/'(?:[^'\\\\]|\\\\.|'')*(?:'|$)/s", static fn (array $match) => self::scrub($match[0], $secrets), $sql) ?? $sql;
   }
 
   /**

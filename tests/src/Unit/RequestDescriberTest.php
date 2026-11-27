@@ -344,6 +344,8 @@ final class RequestDescriberTest extends UnitTestCase {
   public function testScrubSql(): void {
     $sql = 'SELECT "cid", "data", "created" FROM "cache_data" WHERE "cid" = \'route:created\' AND "tags" LIKE \'it\'\'s created\'';
     $this->assertSame('SELECT "cid", "data", "created" FROM "cache_data" WHERE "cid" = \'route:[redacted]\' AND "tags" LIKE \'it\'\'s [redacted]\'', RequestDescriber::scrubSql($sql, ['created']));
+    // A statement truncated inside a literal still loses the secret.
+    $this->assertSame('SELECT 1 WHERE "token" = \'[redacted]', RequestDescriber::scrubSql('SELECT 1 WHERE "token" = \'hunter2secret', ['hunter2secret']));
   }
 
 }
