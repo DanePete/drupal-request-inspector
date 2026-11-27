@@ -23,23 +23,23 @@ final class CallerResolverTest extends UnitTestCase {
    * Builds a resolver for a fake site in /srv/acme/web.
    */
   private function resolver(): CallerResolver {
-    $modules = $this->createMock(ModuleExtensionList::class);
+    $modules = $this->createStub(ModuleExtensionList::class);
     $modules->method('getAllInstalledInfo')->willReturn(['node' => [], 'acme_orders' => [], 'acme' => []]);
     $modules->method('getPath')->willReturnMap([
       ['node', 'core/modules/node'],
       ['acme_orders', 'modules/custom/acme_orders'],
       ['acme', 'profiles/acme'],
     ]);
-    $module = $this->createMock(Extension::class);
+    $module = $this->createStub(Extension::class);
     $module->method('getType')->willReturn('module');
-    $profile = $this->createMock(Extension::class);
+    $profile = $this->createStub(Extension::class);
     $profile->method('getType')->willReturn('profile');
     $modules->method('get')->willReturnMap([
       ['node', $module],
       ['acme_orders', $module],
       ['acme', $profile],
     ]);
-    $themes = $this->createMock(ThemeExtensionList::class);
+    $themes = $this->createStub(ThemeExtensionList::class);
     $themes->method('getAllInstalledInfo')->willReturn(['northwind' => []]);
     $themes->method('getPath')->willReturnMap([['northwind', 'themes/custom/northwind']]);
     return new CallerResolver('/srv/acme/web', $modules, $themes);
@@ -137,13 +137,13 @@ final class CallerResolverTest extends UnitTestCase {
     mkdir($root . '/checkout/acme_orders/src', 0777, TRUE);
     symlink($root . '/checkout/acme_orders', $root . '/web/modules/contrib/acme_orders');
     try {
-      $modules = $this->createMock(ModuleExtensionList::class);
+      $modules = $this->createStub(ModuleExtensionList::class);
       $modules->method('getAllInstalledInfo')->willReturn(['acme_orders' => []]);
       $modules->method('getPath')->willReturn('modules/contrib/acme_orders');
-      $module = $this->createMock(Extension::class);
+      $module = $this->createStub(Extension::class);
       $module->method('getType')->willReturn('module');
       $modules->method('get')->willReturn($module);
-      $themes = $this->createMock(ThemeExtensionList::class);
+      $themes = $this->createStub(ThemeExtensionList::class);
       $themes->method('getAllInstalledInfo')->willReturn([]);
       $resolver = new CallerResolver($root . '/web', $modules, $themes);
       $real = realpath($root . '/checkout/acme_orders') . '/src/Orders.php:9';

@@ -9,6 +9,7 @@ use Drupal\request_inspector\Collector\HttpClientMiddleware;
 use Drupal\Tests\request_inspector\Traits\RecordingTrait;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Exception\ServerException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -106,6 +107,44 @@ final class HttpClientMiddlewareTest extends KernelTestBase {
 
     $this->assertNull($down['status']);
     $this->assertStringContainsString('Could not resolve host', $down['error']);
+    $this->assertSame(2, $export['failed_count']);
+  }
+
+  /**
+   * Tests rejections that carry a response and rejections that do not.
+   *
+   * Guzzle 7 (Drupal 11) offers a response, or NULL, on every
+   * RequestException. Guzzle 8 (Drupal 12) keeps one only on
+   * ResponseException, a RequestException subclass, so a plain
+   * RequestException there has no response to ask for.
+   */
+  public function testRejectionResponses(): void {
+    $middleware = $this->container->get(HttpClientMiddleware::class);
+    $client = $this->client([
+      new RequestException('TLS feature unavailable', new Request('GET', 'https://example.test/tls')),
+      RequestException::create(new Request('GET', 'https://example.test/moved'), new Response(302, ['Content-Length' => '7'])),
+    ]);
+    $recording = $this->startRecording();
+    $middleware->start($recording);
+    foreach (['https://example.test/tls', 'https://example.test/moved'] as $url) {
+      try {
+        $client->request('GET', $url, ['allow_redirects' => FALSE]);
+        $this->fail("A rejected call to $url throws.");
+      }
+      catch (RequestException) {
+        // Expected.
+      }
+    }
+    $middleware->stop($recording);
+    $export = $middleware->export($recording);
+
+    $this->assertSame(2, $export['count']);
+    [$tls, $moved] = $export['calls'];
+    $this->assertNull($tls['status']);
+    $this->assertStringContainsString('TLS feature unavailable', $tls['error']);
+    $this->assertSame(302, $moved['status']);
+    $this->assertSame(7, $moved['response_size']);
+    $this->assertStringContainsString('302 Found', $moved['error']);
     $this->assertSame(2, $export['failed_count']);
   }
 

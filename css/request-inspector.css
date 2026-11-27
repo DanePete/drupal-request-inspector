@@ -2,9 +2,20 @@
  * @file
  * Styles for the request inspector's pages.
  *
- * Severity is always written out as a word; color only reinforces it. Every
- * color here keeps at least 4.5:1 contrast against white.
+ * Severity is always written out as a word; color only reinforces it.
+ * Severity colors keep at least 4.5:1 contrast on light and dark surfaces:
+ * in dark mode they are the admin theme's own (Default Admin's
+ * --admin-color-text-*) where it has them. Borders, tints and secondary text
+ * are mixed from the current text color, so they follow any admin theme.
  */
+
+:root {
+  --ri-problem: light-dark(#a51b00, var(--admin-color-text-error, #ff9e8a));
+  --ri-warning: light-dark(#6b4400, var(--admin-color-text-warning, #f0c674));
+  --ri-ok: light-dark(#1d6b2f, var(--admin-color-text-success, #8bd3a0));
+  --ri-border: var(--admin-color-border, color-mix(in sRGB, currentColor 25%, transparent));
+  --ri-soft-text: color-mix(in sRGB, currentColor 80%, transparent);
+}
 
 .ri-summary {
   display: grid;
@@ -50,19 +61,15 @@
 }
 
 .ri-badge--problem {
-  color: #a51b00;
+  color: var(--ri-problem);
 }
 
 .ri-badge--warning {
-  color: #6b4400;
+  color: var(--ri-warning);
 }
 
 .ri-badge--ok {
-  color: #1d6b2f;
-}
-
-.ri-badge--info {
-  color: #3b3d46;
+  color: var(--ri-ok);
 }
 
 .ri-finding__layer {
@@ -88,7 +95,7 @@
 
 .ri-verdict {
   padding: 0.75rem 1rem;
-  border: 1px solid #c8c8cd;
+  border: 1px solid var(--ri-border);
   border-inline-start-width: 0.4rem;
   border-radius: 4px;
 }
@@ -99,15 +106,15 @@
 
 .ri-verdict--hit,
 .ri-verdict--stored {
-  border-inline-start-color: #1d6b2f;
+  border-inline-start-color: var(--ri-ok);
 }
 
 .ri-verdict--not-stored {
-  border-inline-start-color: #a51b00;
+  border-inline-start-color: var(--ri-problem);
 }
 
 .ri-verdict--unknown {
-  border-inline-start-color: #6b4400;
+  border-inline-start-color: var(--ri-warning);
 }
 
 .ri-verdict__status {
@@ -118,7 +125,7 @@
 .ri-probe {
   margin-block: 1.5rem;
   padding-block-start: 0.5rem;
-  border-block-start: 1px solid #c8c8cd;
+  border-block-start: 1px solid var(--ri-border);
 }
 
 .ri-code {
@@ -135,7 +142,7 @@
 .ri-caller {
   display: block;
   margin-block-start: 0.25rem;
-  color: #545560;
+  color: var(--ri-soft-text);
   font-size: 0.875em;
   overflow-wrap: anywhere;
 }
@@ -152,11 +159,28 @@
 
 .ri-table .ri-row--flagged td:first-child,
 .ri-recent .ri-row--problem td:first-child {
-  box-shadow: inset 0.25rem 0 0 #a51b00;
+  box-shadow: inset 0.25rem 0 0 var(--ri-problem);
 }
 
 .ri-recent .ri-row--warning td:first-child {
-  box-shadow: inset 0.25rem 0 0 #6b4400;
+  box-shadow: inset 0.25rem 0 0 var(--ri-warning);
+}
+
+/*
+ * A long request URL wraps, so every column fits on a desktop screen. On a
+ * narrow screen the table still scrolls, inside its own region.
+ */
+.ri-recent th:nth-child(2) {
+  width: 40%;
+}
+
+.ri-recent td:nth-child(2) {
+  min-width: 12rem;
+}
+
+.ri-recent td:nth-child(2),
+.ri-recent td:nth-child(2) a {
+  overflow-wrap: anywhere;
 }
 
 /* SQL, URLs, paths and class names read left to right on any page. */
@@ -171,16 +195,16 @@
 /* The stripe marks the start of the row, which is on the right in RTL. */
 [dir="rtl"] .ri-table .ri-row--flagged td:first-child,
 [dir="rtl"] .ri-recent .ri-row--problem td:first-child {
-  box-shadow: inset -0.25rem 0 0 #a51b00;
+  box-shadow: inset -0.25rem 0 0 var(--ri-problem);
 }
 
 [dir="rtl"] .ri-recent .ri-row--warning td:first-child {
-  box-shadow: inset -0.25rem 0 0 #6b4400;
+  box-shadow: inset -0.25rem 0 0 var(--ri-warning);
 }
 
 .ri-parent {
   display: block;
-  color: #545560;
+  color: var(--ri-soft-text);
   font-size: 0.875em;
 }
 
@@ -219,8 +243,17 @@
   max-width: 100%;
 }
 
+/*
+ * Default Admin wraps every table in a scroller of its own, which cannot take
+ * keyboard focus. The region above is focusable and labelled, so it does the
+ * scrolling instead.
+ */
+.ri-scroll .table-scroll-wrapper {
+  overflow: visible;
+}
+
 .ri-scroll:focus-visible {
-  outline: 2px solid #0058b3;
+  outline: 2px solid currentColor;
   outline-offset: 2px;
 }
 
@@ -242,7 +275,7 @@
   min-width: 8rem;
   height: 0.75rem;
   border-radius: 2px;
-  background: #e6e6ea;
+  background: color-mix(in sRGB, currentColor 15%, transparent);
 }
 
 .ri-bar::after {
@@ -252,7 +285,7 @@
   width: var(--ri-bar-width, 0);
   content: "";
   border-radius: 2px;
-  background: #0058b3;
+  background: currentColor;
 }
 
 @media (forced-colors: active) {

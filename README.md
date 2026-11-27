@@ -1,6 +1,6 @@
 # Request Inspector
 
-## Contents of this file
+## Table of contents
 
 - Introduction
 - Requirements
@@ -32,7 +32,8 @@ on any site, including a live one:
   status and timeout; slow calls and calls without a safe timeout are flagged.
 - **PHP errors and deprecations**, including the silenced deprecations a
   Drupal 12 upgrade needs to see, grouped by the code that calls the deprecated
-  API.
+  API. Errors that the code raising them suppressed with `@` are listed and
+  marked as suppressed, but not raised as worth a look.
 - **Log entries** written during the request, **memory**, and the time spent in
   each **kernel event listener**. With an opt-in setting, each **hook
   implementation** is timed too.
@@ -44,10 +45,11 @@ It is built to be safe on a live site:
 - It is off for everyone. A developer with a restricted permission turns it on
   for their own requests, for a limited time. Every other request costs one
   cheap check of a header and of session data already in memory: measured
-  inside real requests, about 3 µs for a visitor and 6 µs for a logged-in
-  user, most of it the first use in the request of the header and session
-  objects, which core itself uses moments later. Pages take milliseconds.
-  Cached anonymous pages never reach it at all.
+  inside real requests, on a development machine shared with other test runs,
+  about 3 µs for a visitor and 6 µs for a logged-in user, most of it the first
+  use in the request of the header and session objects, which core itself uses
+  moments later. Pages take milliseconds. Cached anonymous pages never reach it
+  at all.
 - The inspected page's markup is never changed. Captures are read on a
   separate page, so neither the page nor its cache entries change.
 - What is captured is capped per request, kept in expirable storage, and
@@ -60,20 +62,27 @@ It is built to be safe on a live site:
 
 ## Requirements
 
-Drupal 11.3 or later, or Drupal 12. No other modules are required. Dynamic Page
-Cache and Internal Page Cache are explained when they are enabled. Drush 13 is
-optional, for the commands below.
+- Drupal 11.3 or later, or Drupal 12.
+- PHP 8.3 or later.
+- No other modules. Dynamic Page Cache and Internal Page Cache are explained
+  when they are enabled. Drush 13 or later is optional, for the
+  `request-inspector:*` commands.
+
+The test suite was run locally on Drupal 11.4 with SQLite and MariaDB, and on
+Drupal 12.0.0-beta2 with SQLite. drupal.org CI runs it on MariaDB, PostgreSQL
+and SQLite, on the previous minor release of Drupal 11 and on Drupal 12.
 
 ## Installation
 
-Install as you would normally install a contributed Drupal module. For further
-information, see
-[Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
+Install as you would normally install a contributed Drupal module:
 
 ```
 composer require drupal/request_inspector
-drush pm:install request_inspector
+drush en request_inspector
 ```
+
+See [Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules)
+for more.
 
 ## Configuration
 
@@ -87,7 +96,8 @@ drush pm:install request_inspector
    - how long captures are kept (60 minutes) and how many per developer (50);
    - the largest size one capture may take (1 MB) and the number of queries
      recorded in full (1,000);
-   - the thresholds for slow queries (50 ms) and slow outbound calls (1 s);
+   - the thresholds for slow queries (50 ms) and slow outbound calls (1 s),
+     each between 1 ms and a minute;
    - whether query values, call stacks and the Server-Timing header are
      recorded or sent.
 3. Optionally, turn on hook timing in `settings.php`. It adds one check to
@@ -118,13 +128,22 @@ Inspected responses carry three headers: `X-Request-Inspector-Token`,
 A client without a browser session (curl, a decoupled front end, a test
 script) sends a token in the `X-Request-Inspector` header, together with its
 usual credentials. The token names your account and only works on requests
-authenticated as you. Create one on the Request inspector page, or with Drush:
+authenticated as you. Create one on the Request inspector page, or with Drush.
+
+The credentials must be ones the route accepts. Core accepts HTTP Basic (the
+Basic Auth module) only on routes that allow it, such as JSON:API and REST
+resources; on an HTML page such as `/node/1` it answers 403 Access denied, and
+the capture is of that 403. With JSON:API and Basic Auth enabled:
 
 ```
 TOKEN=$(drush request-inspector:token dev)
-curl -sI -u dev -H "X-Request-Inspector: $TOKEN" https://example.test/node/1
+curl -s -o /dev/null -D - -u dev -H "X-Request-Inspector: $TOKEN" \
+  https://example.test/jsonapi/node/article
 drush request-inspector:show dev <token from the response> --format=json
 ```
+
+To inspect HTML pages from a script, log in as a browser does and send the
+session cookie with the token instead of `-u`.
 
 That makes a performance budget scriptable: request a page, read the capture,
 and fail the build if the query count or the time is over budget.
@@ -327,6 +346,16 @@ settings page, or lower the number of queries recorded in full.
 same account's credentials, and must not have expired. A token stops working
 when anyone turns the inspector off for everyone.
 
+**An API request with the token gets 403.** The route does not accept the
+credentials it was sent with: HTTP Basic works only on routes that allow it,
+such as JSON:API and REST resources. Send the session cookie instead, or use a
+route that accepts Basic. The 403 itself is captured.
+
+**A request lists PHP warnings but "Worth a look" does not mention them.**
+They were suppressed by the code that raised them (with `@`, as core's asset
+controller does for `@stat()`), so the code expected them. They are listed in
+the PHP errors section, marked as suppressed.
+
 **A response has no inspector headers.** They are left off any response a
 cache could keep for someone else: one marked publicly cacheable, or one
 Page Cache could store. The request is still captured, and its capture says
@@ -340,11 +369,14 @@ flags its permissions granted to the anonymous or authenticated role.
 
 **Is it really safe on a live site?** On requests nobody inspects, it runs one
 check of a header and of session data already in memory. Inspection itself
-costs the inspected developer about 15 µs per database query (measured; about
-6 µs of that is core's own query events, and about 6 µs the call stacks,
-which can be turned off) and about 1.5 KB of memory per recorded query, and
-nobody else anything. The capture is stored after the response
-has been sent. The inspected page's body is never changed.
+costs the inspected developer about 12 to 15 µs per recorded database query in
+the module's benchmark (4 to 6 µs of that is core's own query events, and about
+6 µs the call stacks, which can be turned off), 16.5 µs per query on a
+1,000-query page, and about 1.5 KB of memory per recorded query, and nobody
+else anything. These figures were measured on a development machine shared
+with other test runs; the benchmarks are in `tests/src/Benchmark`. The capture
+is stored after the response has been sent. The inspected page's body is
+never changed.
 
 **Does turning it on change what I am measuring?** Slightly: recording call
 stacks costs a little time per query, and the capture itself takes some
@@ -358,13 +390,14 @@ module exists to explain.
 **Why is hook timing opt-in?** Timing each implementation means replacing
 core's module handler for every request, which is a cost everyone would pay.
 
-**Which databases, hosts and themes does it work with?** Any database
-Drupal supports: it issues no SQL of its own and keeps captures in core's
-key-value store. It writes no files, so read-only file systems are fine. It
-renders nothing into the site's own pages, and its admin pages use core's
-form, table and details elements, so they follow the admin theme. Times
-follow each user's time zone, and right-to-left languages are supported. On
-a multisite installation each site keeps its own captures.
+**Which databases, hosts and themes does it work with?** It issues no SQL of
+its own and keeps captures in core's key-value store, so it should work on any
+database Drupal supports. Its tests were run locally on SQLite and MariaDB;
+drupal.org CI also runs them on PostgreSQL. It writes no files, so read-only
+file systems are fine. It renders nothing into the site's own pages, and its
+admin pages use core's form, table and details elements, so they follow the
+admin theme. Times follow each user's time zone, and right-to-left languages
+are supported. On a multisite installation each site keeps its own captures.
 
 **Does it work behind a CDN or Varnish?** Yes. Activation lives in the session
 or a request header, never in a cookie of its own that a CDN might strip, and
@@ -373,6 +406,3 @@ inspected requests are always authenticated.
 ## Maintainers
 
 - Dane Petersen - [deadnorth](https://www.drupal.org/u/deadnorth)
-
-This module is developed with AI assistance and reviewed and tested by the
-maintainer.

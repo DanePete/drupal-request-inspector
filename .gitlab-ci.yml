@@ -21,76 +21,34 @@ include:
 ################
 # Pipeline configuration variables are defined with default values and descriptions in the file
 # https://git.drupalcode.org/project/gitlab_templates/-/blob/main/includes/include.drupalci.variables.yml
+# The variables below opt in to testing on the next major, the previous minor and the highest PHP version,
+# and run the next-major and previous-minor jobs on every push instead of leaving them manual.
 ################
 variables:
   OPT_IN_TEST_NEXT_MAJOR: '1'
   OPT_IN_TEST_PREVIOUS_MINOR: '1'
   OPT_IN_TEST_MAX_PHP: '1'
-  # Run the request_inspector group only. The overhead benchmark and the
+  _AUTORUN_NEXT_MAJOR: 'push'
+  _AUTORUN_PREVIOUS_MINOR: 'push'
+  # Run the request_inspector group only. The overhead benchmarks and the
   # design-review screenshots (group request_inspector_benchmark, in
   # tests/src/Benchmark) are run by hand.
   _PHPUNIT_TESTGROUPS: 'request_inspector'
   _PHPUNIT_EXTRA: '--group request_inspector'
-  # Also run the tests on PostgreSQL and SQLite, as well as the default
-  # MariaDB. gitlab_templates has no variable for this, so the jobs below
-  # follow the pattern Search API uses.
-  OPT_IN_TEST_POSTGRES: '1'
-  OPT_IN_TEST_SQLITE: '1'
 
-.opt-in-postgres-rule: &opt-in-postgres-rule
-  if: '$OPT_IN_TEST_POSTGRES != "1"'
-  when: never
-
-composer (postgres):
-  extends: .composer-base
-  rules:
-    - *opt-in-postgres-rule
-    - when: always
-  variables:
-    _TARGET_DB_VERSION: $CORE_PGSQL_MIN
-    _TARGET_DB_TYPE: $POSTGRESQL
-
-phpunit (postgres):
+################
+# The default PHPUnit job runs on MariaDB. The module issues no SQL of its
+# own (captures are kept in core's key-value store), but runs once on each
+# other database core supports, as gitlab_templates' _TARGET_DB_TYPE allows.
+################
+phpunit (pgsql):
   extends: phpunit
-  services:
-    - !reference [.with-database]
-    - !reference [.with-chrome]
-  rules:
-    - *opt-in-postgres-rule
-    - !reference [.skip-phpunit-rule]
-    - !reference [.phpunit-tests-exist-rule]
-    - when: on_success
-  needs:
-    - 'composer (postgres)'
   variables:
-    _TARGET_DB_VERSION: $CORE_PGSQL_MIN
     _TARGET_DB_TYPE: $POSTGRESQL
-
-.opt-in-sqlite-rule: &opt-in-sqlite-rule
-  if: '$OPT_IN_TEST_SQLITE != "1"'
-  when: never
-
-composer (sqlite):
-  extends: .composer-base
-  rules:
-    - *opt-in-sqlite-rule
-    - when: always
-  variables:
-    _TARGET_DB_VERSION: $CORE_SQLITE_MIN
-    _TARGET_DB_TYPE: $SQLITE
+    _TARGET_DB_VERSION: $CORE_PGSQL_MIN
 
 phpunit (sqlite):
   extends: phpunit
-  services:
-    - !reference [.with-database]
-    - !reference [.with-chrome]
-  rules:
-    - *opt-in-sqlite-rule
-    - !reference [.skip-phpunit-rule]
-    - !reference [.phpunit-tests-exist-rule]
-    - when: on_success
-  needs:
-    - 'composer (sqlite)'
   variables:
-    _TARGET_DB_VERSION: $CORE_SQLITE_MIN
     _TARGET_DB_TYPE: $SQLITE
+    _TARGET_DB_VERSION: $CORE_SQLITE_MIN

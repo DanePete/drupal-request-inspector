@@ -646,7 +646,7 @@ final class ProfileView {
     foreach ($errors['entries'] ?? [] as $entry) {
       $row = [
         'data' => [
-          $entry['type'] . ($entry['suppressed'] ? ' ' . $this->t('(silenced)') : ''),
+          $entry['suppressed'] ? $this->t('@type (suppressed)', ['@type' => $entry['type']]) : $entry['type'],
           $entry['message'],
           $entry['culprit'],
           $entry['component'],
@@ -669,6 +669,10 @@ final class ProfileView {
       '@deprecations' => $errors['counts']['deprecation'] ?? 0,
       '@drupal12' => $errors['drupal_12'] ?? 0,
     ]));
+    $suppressed = (int) ($errors['suppressed']['error'] ?? 0) + (int) ($errors['suppressed']['warning'] ?? 0) + (int) ($errors['suppressed']['notice'] ?? 0);
+    if ($suppressed > 0) {
+      $content['suppressed'] = $this->paragraph($this->formatPlural($suppressed, 'One of the errors, warnings and notices was suppressed, with @ or by the error_reporting level: the code that raised it expected it, so it is listed here but not raised under Worth a look.', '@count of the errors, warnings and notices were suppressed, with @ or by the error_reporting level: the code that raised them expected them, so they are listed here but not raised under Worth a look.'));
+    }
     $content['other'] = $this->table(
       [$this->t('Type'), $this->t('Message'), $this->t('Where'), $this->t('Component'), $this->t('Times')],
       $other,

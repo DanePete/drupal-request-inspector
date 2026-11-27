@@ -44,13 +44,13 @@ final class ObservingPlaceholderGenerator implements PlaceholderGeneratorInterfa
    * @param array<string|int, mixed> $element
    *   The element.
    */
-  public function canCreatePlaceholder(array $element) {
+  public function canCreatePlaceholder(array $element): bool {
     // The renderer asks this for every element it renders, before rendering
     // it: the one place every element's own cacheability can be seen. It is
     // also where the previous element's placeholder answer is forgotten.
     $this->lastAutomatic = FALSE;
     $this->collector->elementSeen($element);
-    return $this->inner->canCreatePlaceholder($element);
+    return (bool) $this->inner->canCreatePlaceholder($element);
   }
 
   /**
@@ -59,9 +59,9 @@ final class ObservingPlaceholderGenerator implements PlaceholderGeneratorInterfa
    * @param array<string|int, mixed> $element
    *   The element.
    */
-  public function shouldAutomaticallyPlaceholder(array $element) {
-    $result = $this->inner->shouldAutomaticallyPlaceholder($element);
-    $this->lastAutomatic = (bool) $result;
+  public function shouldAutomaticallyPlaceholder(array $element): bool {
+    $result = (bool) $this->inner->shouldAutomaticallyPlaceholder($element);
+    $this->lastAutomatic = $result;
     return $result;
   }
 

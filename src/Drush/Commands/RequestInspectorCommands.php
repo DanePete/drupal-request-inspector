@@ -77,7 +77,7 @@ final class RequestInspectorCommands extends DrushCommands {
   #[CLI\Command(name: 'request-inspector:token', aliases: ['ri-token'])]
   #[CLI\Argument(name: 'name', description: 'The user name or ID.')]
   #[CLI\Option(name: 'minutes', description: 'How long the token works, from 5 to 480 minutes. Defaults to the configured time.')]
-  #[CLI\Usage(name: 'curl -I -u dev -H "X-Request-Inspector: $(drush request-inspector:token dev)" https://example.test/', description: 'Inspect one request from a script.')]
+  #[CLI\Usage(name: 'curl -s -o /dev/null -D - -u dev -H "X-Request-Inspector: $(drush request-inspector:token dev)" https://example.test/jsonapi/node/article', description: 'Inspect one JSON:API request from a script. HTTP Basic (-u) works only on routes that accept it; for an HTML page, send a session cookie instead.')]
   public function token(string $name, array $options = ['minutes' => self::REQ]): string {
     $account = $this->loadUser($name);
     if (!$account->hasPermission('use request inspector')) {
@@ -177,7 +177,8 @@ final class RequestInspectorCommands extends DrushCommands {
     if (!$options['keep-captures']) {
       $this->storage->deleteAll();
     }
-    $this->logger()?->success($options['keep-captures']
+    // Not the logger: Drush 14's has no "success" level and throws on it.
+    $this->io()->success($options['keep-captures']
       ? dt('The request inspector is off for everyone.')
       : dt('The request inspector is off for everyone and every captured request was deleted.'));
   }

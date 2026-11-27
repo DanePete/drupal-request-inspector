@@ -78,6 +78,9 @@ final class DrushCommandsTest extends BrowserTestBase {
     // Reset turns it off for everyone: the token stops working, and the
     // captures are gone.
     $this->drush('request-inspector:reset');
+    // Drush prints status messages to either stream depending on version and
+    // wraps long ones; compare both streams with the line breaks folded.
+    $this->assertStringContainsString('The request inspector is off for everyone and every captured request was deleted.', (string) preg_replace('/\s+/', ' ', $this->getErrorOutput() . ' ' . $this->getOutput()));
     $after = $this->request('/request-inspector-test/api', [
       'X-Request-Inspector' => $token,
       'Authorization' => 'Basic ' . base64_encode($developer->getAccountName() . ':' . $password),

@@ -125,7 +125,9 @@ final class ToggleForm extends FormBase {
       $form['api']['token'] = [
         '#type' => 'textarea',
         '#title' => $this->t('Your token'),
-        '#description' => $this->formatPlural($minutes, 'It works for 1 minute and is shown only once. Example: curl -H "X-Request-Inspector: TOKEN" -u USER https://example.test/node/1 -I', 'It works for @count minutes and is shown only once. Example: curl -H "X-Request-Inspector: TOKEN" -u USER https://example.test/node/1 -I'),
+        // Core accepts HTTP Basic only on routes that allow it, and answers
+        // 403 on an HTML page, so the example is a JSON:API request.
+        '#description' => $this->formatPlural($minutes, 'It works for 1 minute and is shown only once. Example, with JSON:API and Basic Auth enabled: curl -s -o /dev/null -D - -u USER -H "X-Request-Inspector: TOKEN" https://example.test/jsonapi/node/article. HTTP Basic works only on routes that accept it, such as JSON:API and REST resources; for an HTML page, send your session cookie with the token.', 'It works for @count minutes and is shown only once. Example, with JSON:API and Basic Auth enabled: curl -s -o /dev/null -D - -u USER -H "X-Request-Inspector: TOKEN" https://example.test/jsonapi/node/article. HTTP Basic works only on routes that accept it, such as JSON:API and REST resources; for an HTML page, send your session cookie with the token.'),
         '#value' => $form_state->get('issued_token'),
         '#rows' => 3,
         '#attributes' => ['readonly' => 'readonly', 'class' => ['ri-token']],

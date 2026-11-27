@@ -77,7 +77,7 @@ final class RequestInspectorHooks {
       $output .= '<dt>' . $this->t('Finding out why a page is not cached') . '</dt>';
       $output .= '<dd>' . $this->t('Each captured request explains, in plain words, what Dynamic Page Cache, Page Cache and the Cache-Control header did with it, and names the blocks, entities and elements responsible. "Check as an anonymous visitor" renders the same URL logged out, to show what Page Cache does for visitors.') . '</dd>';
       $output .= '<dt>' . $this->t('API clients') . '</dt>';
-      $output .= '<dd>' . $this->t('Scripts and decoupled front ends can send a token in the X-Request-Inspector header together with their usual credentials. Inspected responses carry a Server-Timing header.') . '</dd>';
+      $output .= '<dd>' . $this->t('Scripts and decoupled front ends can send a token in the X-Request-Inspector header together with their usual credentials, if the route accepts them: HTTP Basic works on routes that allow it, such as JSON:API and REST resources, and HTML pages need the session cookie. Inspected responses carry a Server-Timing header.') . '</dd>';
       $output .= '<dt>' . $this->t('Turning it off for everyone') . '</dt>';
       $output .= '<dd>' . $this->t('Users with "Administer the request inspector" can <a href=":url">turn it off for everyone</a> and delete every capture.', [':url' => Url::fromRoute('request_inspector.reset')->toString()]) . '</dd>';
       $output .= '</dl>';

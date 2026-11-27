@@ -40,15 +40,18 @@ request_inspector.settings:
     slow_query_ms:
       type: float
       label: 'Milliseconds after which a query is flagged as slow'
+      # At 0 every query would be flagged, which hides the slow ones.
       constraints:
         Range:
-          min: 0
+          min: 1
+          max: 60000
     slow_http_ms:
       type: float
       label: 'Milliseconds after which an outbound HTTP call is flagged as slow'
       constraints:
         Range:
-          min: 0
+          min: 1
+          max: 60000
     record_query_arguments:
       type: boolean
       label: 'Record the values passed to database queries'

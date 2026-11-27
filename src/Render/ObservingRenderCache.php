@@ -87,7 +87,7 @@ final class ObservingRenderCache implements RenderCacheInterface {
    * @param array<string|int, mixed> $pre_bubbling_elements
    *   The element's own cacheability before rendering.
    */
-  public function set(array &$elements, array $pre_bubbling_elements) {
+  public function set(array &$elements, array $pre_bubbling_elements): ?bool {
     $result = $this->inner->set($elements, $pre_bubbling_elements);
     $this->collector->renderCacheSet($elements, $pre_bubbling_elements);
     return $result;

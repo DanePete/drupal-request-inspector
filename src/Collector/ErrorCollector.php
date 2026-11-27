@@ -152,7 +152,9 @@ final class ErrorCollector implements CollectorInterface {
   private function record(Recording $recording, int $level, string $message, string $file, int $line, bool $suppressed): void {
     $errors = &$recording->data['errors'];
     $errors['total']++;
-    $key = hash('xxh128', $level . "\0" . $file . "\0" . $line . "\0" . $message);
+    // Silenced and unsilenced occurrences of one error stay apart: only the
+    // unsilenced ones are worth a developer's attention.
+    $key = hash('xxh128', $level . "\0" . $file . "\0" . $line . "\0" . $message . "\0" . (int) $suppressed);
     if (isset($errors['entries'][$key])) {
       $errors['entries'][$key]['count']++;
       return;
@@ -265,9 +267,13 @@ final class ErrorCollector implements CollectorInterface {
       $fatal['at'] = $this->callers->relativize($fatal['at']);
     }
     $counts = ['deprecation' => 0, 'warning' => 0, 'notice' => 0, 'error' => 0];
+    $suppressed = $counts;
     $nextMajor = 0;
     foreach ($entries as $entry) {
       $counts[$entry['kind']] += $entry['count'];
+      if ($entry['suppressed']) {
+        $suppressed[$entry['kind']] += $entry['count'];
+      }
       if ($entry['removed_from'] !== NULL && $entry['removed_from']['project'] === 'drupal' && $entry['removed_from']['major'] <= 12) {
         $nextMajor++;
       }
@@ -277,6 +283,9 @@ final class ErrorCollector implements CollectorInterface {
       'distinct' => count($entries),
       'dropped' => $errors['dropped'],
       'counts' => $counts,
+      // How many of those were silenced with @ (or by error_reporting()):
+      // listed, but not raised as worth a look.
+      'suppressed' => $suppressed,
       'drupal_12' => $nextMajor,
       'entries' => $entries,
       'exceptions' => $exceptions,

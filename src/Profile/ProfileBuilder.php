@@ -161,7 +161,12 @@ final class ProfileBuilder {
         break;
       }
     }
-    $problems = ($errors['counts']['error'] ?? 0) + ($errors['counts']['warning'] ?? 0) + ($errors['counts']['notice'] ?? 0);
+    // Errors silenced with @ were expected by the code that raised them, as
+    // core's asset controller expects its @stat() warnings.
+    $problems = 0;
+    foreach (['error', 'warning', 'notice'] as $kind) {
+      $problems += (int) ($errors['counts'][$kind] ?? 0) - (int) ($errors['suppressed'][$kind] ?? 0);
+    }
     if ($problems > 0) {
       $add('php.errors', 'warning', ['@count' => $problems]);
     }

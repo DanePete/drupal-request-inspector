@@ -6,6 +6,7 @@ namespace Drupal\Tests\request_inspector\Functional;
 
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\request_inspector\Traits\InspectorTestTrait;
+use Drupal\user\Entity\Role;
 use Drupal\user\RoleInterface;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -144,7 +145,9 @@ final class AdministrationTest extends BrowserTestBase {
     $state->set('system.cron_last', time());
 
     // Granted to everyone by mistake.
-    user_role_grant_permissions(RoleInterface::ANONYMOUS_ID, ['use request inspector']);
+    $anonymous = Role::load(RoleInterface::ANONYMOUS_ID);
+    $this->assertInstanceOf(RoleInterface::class, $anonymous);
+    $this->grantPermissions($anonymous, ['use request inspector']);
     $this->drupalGet('/admin/reports/request-inspector');
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('The request inspector works only for logged-in accounts.');
@@ -155,7 +158,7 @@ final class AdministrationTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Request inspector: permissions');
     $this->assertSession()->pageTextContains('Granted to: Anonymous user');
     $this->assertSession()->pageTextNotContains('Request inspector: expired captures');
-    user_role_revoke_permissions(RoleInterface::ANONYMOUS_ID, ['use request inspector']);
+    $anonymous->revokePermission('use request inspector')->save();
     $this->drupalGet('/admin/reports/status');
     $this->assertSession()->pageTextNotContains('Request inspector: permissions');
 

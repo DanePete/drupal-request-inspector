@@ -49,14 +49,14 @@ final class ActivationManagerTest extends UnitTestCase {
    * Builds the manager with a clock and state the test controls.
    */
   private function manager(string $privateKey = 'acme-private-key'): ActivationManager {
-    $state = $this->createMock(StateInterface::class);
+    $state = $this->createStub(StateInterface::class);
     $state->method('get')->willReturnCallback(fn () => $this->epoch);
     $state->method('set')->willReturnCallback(function (string $key, int $value): void {
       $this->epoch = $value;
     });
-    $key = $this->createMock(PrivateKey::class);
+    $key = $this->createStub(PrivateKey::class);
     $key->method('get')->willReturn($privateKey);
-    $time = $this->createMock(TimeInterface::class);
+    $time = $this->createStub(TimeInterface::class);
     $time->method('getRequestTime')->willReturnCallback(fn () => $this->now);
     $time->method('getCurrentTime')->willReturnCallback(fn () => $this->now);
     $config = $this->getConfigFactoryStub(['request_inspector.settings' => ['activation_minutes' => 60]]);
@@ -67,7 +67,7 @@ final class ActivationManagerTest extends UnitTestCase {
    * Returns an account with an ID.
    */
   private function account(int $uid): AccountInterface {
-    $account = $this->createMock(AccountInterface::class);
+    $account = $this->createStub(AccountInterface::class);
     $account->method('id')->willReturn($uid);
     return $account;
   }

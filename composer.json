@@ -13,7 +13,7 @@
     "homepage": "https://www.drupal.org/project/request_inspector",
     "authors": [
         {
-            "name": "Dane Petersen (deadnorth)",
+            "name": "Dane Petersen",
             "homepage": "https://www.drupal.org/u/deadnorth",
             "role": "Maintainer"
         }
@@ -25,6 +25,9 @@
     "require": {
         "php": ">=8.3",
         "drupal/core": "^11.3 || ^12"
+    },
+    "require-dev": {
+        "drush/drush": "^13 || ^14"
     },
     "suggest": {
         "drush/drush": "Drush 13 adds commands to issue API tokens, read captured requests in scripts and turn the inspector off for everyone."

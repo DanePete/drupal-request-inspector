@@ -8,7 +8,7 @@ use Drupal\request_inspector\InspectionContext;
 use Drupal\request_inspector\Profile\CallerResolver;
 use Drupal\request_inspector\Profile\RequestDescriber;
 use Drupal\request_inspector\Recording;
-use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\RequestInterface;
@@ -64,7 +64,7 @@ final class HttpClientMiddleware implements CollectorInterface {
             return $response;
           },
           function (mixed $reason) use ($recording, $index, $start): PromiseInterface {
-            $this->end($recording, $index, $start, $reason instanceof RequestException ? $reason->getResponse() : NULL, $reason);
+            $this->end($recording, $index, $start, self::responseOf($reason), $reason);
             return Create::rejectionFor($reason);
           },
         );
@@ -129,6 +129,22 @@ final class HttpClientMiddleware implements CollectorInterface {
       'stack' => $stack,
     ];
     return array_key_last($http['calls']);
+  }
+
+  /**
+   * Returns the response a rejected call carries, if it carries one.
+   *
+   * Guzzle 7 (Drupal 11) offers getResponse() on every RequestException,
+   * returning NULL when there was none. Guzzle 8 (Drupal 12) offers it only on
+   * ResponseException, a RequestException subclass, so the exception is asked
+   * whether it has the method rather than checked against a class.
+   */
+  private static function responseOf(mixed $reason): ?ResponseInterface {
+    if (!$reason instanceof GuzzleException || !method_exists($reason, 'getResponse')) {
+      return NULL;
+    }
+    $response = $reason->getResponse();
+    return $response instanceof ResponseInterface ? $response : NULL;
   }
 
   /**

@@ -84,6 +84,9 @@ final class CaptureSectionsTest extends BrowserTestBase {
     $this->assertFalse($sections['hooks']['enabled']);
 
     $codes = array_column($profile['highlights'], 'code');
+    // The page's only warning is suppressed with @: listed, not raised.
+    $this->assertSame(1, $sections['errors']['suppressed']['warning']);
+    $this->assertNotContains('php.errors', $codes);
     $this->assertContains('php.drupal_12', $codes);
     $this->assertContains('http.failed', $codes);
     $this->assertContains('http.long_timeout', $codes);
@@ -97,6 +100,8 @@ final class CaptureSectionsTest extends BrowserTestBase {
     $page->pageTextContains('Northwind order 42 could not be synced.');
     $page->pageTextContains('https://[redacted]@example.test/stock?sku=acme-1&token=%5Bredacted%5D');
     $page->pageTextContains('Hook timing is off.');
+    $page->pageTextContains('User warning (suppressed)');
+    $page->pageTextContains('One of the errors, warnings and notices was suppressed');
     $page->elementExists('css', '#ri-queries');
     $page->elementTextContains('css', '#ri-queries', 'users_field_data');
   }

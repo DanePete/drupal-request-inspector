@@ -88,17 +88,23 @@ final class SettingsForm extends ConfigFormBase {
       '#max' => 10000,
       '#config_target' => $target . 'max_queries',
     ];
+    // A threshold of 0 would flag every query and every call, so the lowest
+    // is 1 ms.
     $form['capture']['slow_query_ms'] = [
       '#type' => 'number',
       '#title' => $this->t('Flag queries slower than (ms)'),
-      '#min' => 0,
+      '#description' => $this->t('Slower queries are flagged on the capture and under "Worth a look". Between 1 and 60000 (a minute).'),
+      '#min' => 1,
+      '#max' => 60000,
       '#step' => 0.1,
       '#config_target' => $target . 'slow_query_ms',
     ];
     $form['capture']['slow_http_ms'] = [
       '#type' => 'number',
       '#title' => $this->t('Flag outbound HTTP calls slower than (ms)'),
-      '#min' => 0,
+      '#description' => $this->t('Slower calls are flagged on the capture and under "Worth a look". Between 1 and 60000 (a minute).'),
+      '#min' => 1,
+      '#max' => 60000,
       '#step' => 1,
       '#config_target' => $target . 'slow_http_ms',
     ];

@@ -67,7 +67,7 @@ class InspectableModuleHandler extends ModuleHandler {
    * @param array<int|string, mixed> $args
    *   Arguments for the implementation.
    */
-  public function invoke($module, $hook, array $args = []) {
+  public function invoke($module, $hook, array $args = []): mixed {
     $observer = $this->hookObserver;
     if ($observer === NULL) {
       return parent::invoke($module, $hook, $args);
