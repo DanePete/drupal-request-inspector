@@ -140,6 +140,22 @@ final class CacheCollectorTest extends KernelTestBase implements TrustedCallback
   }
 
   /**
+   * Tests that observers swapped in too late never claim to see everything.
+   *
+   * If the renderer already existed when the observers were put in place,
+   * every later recording in the same request says so, too.
+   */
+  public function testObservationNotOverstated(): void {
+    $this->container->get('renderer');
+    $collector = $this->container->get(CacheCollector::class);
+    $collector->prepareObservers();
+    $recording = $this->startRecording();
+    $collector->start($recording);
+    $this->assertSame('partial', $recording->data['cache']['observation']);
+    $collector->stop($recording);
+  }
+
+  /**
    * Tests that nothing is recorded once the recording has ended.
    */
   public function testQuietAfterRecording(): void {

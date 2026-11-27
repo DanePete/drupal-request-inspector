@@ -161,11 +161,17 @@ final class Profiler {
       $this->limits(),
     );
     // The session middleware has started the session by now. Its ID, and the
-    // hash the sessions table is keyed on, are redacted wherever they appear.
+    // hash the sessions table is keyed on, are redacted wherever they appear,
+    // and so is every secret the request carries in its URL and headers:
+    // core's route cache ID and path alias lookups hold the raw query string
+    // and path, out of reach of redaction by name.
     if ($request->hasSession() && $request->getSession()->isStarted()) {
       $id = $request->getSession()->getId();
       $recording->addSecret($id);
       $recording->addSecret(Crypt::hashBase64($id));
+    }
+    foreach (RequestDescriber::secretsIn($request) as $secret) {
+      $recording->addSecret($secret);
     }
     $recording->request = [
       'carrier' => $activation->carrier,
@@ -203,6 +209,9 @@ final class Profiler {
     }
     $recording = new Recording(self::newToken(), $uid, Recording::MODE_PROBE, microtime(TRUE), $this->limits());
     $recording->confirmed = TRUE;
+    foreach (RequestDescriber::secretsIn($request) as $secret) {
+      $recording->addSecret($secret);
+    }
     $recording->request = [
       'method' => $request->getMethod(),
       'uri' => RequestDescriber::uri($request),

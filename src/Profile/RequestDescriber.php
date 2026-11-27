@@ -26,16 +26,31 @@ final class RequestDescriber {
 
   /**
    * Header and parameter names whose values are never stored.
+   *
+   * A name is secret if it contains token, secret, passw, signature, session,
+   * cookie, authorization, credential, hmac, csrf or api-key (any
+   * separator); ends in key; is or has as a part auth, pass, pwd or otp; or is
+   * key, sig, code, hash or ticket. The README states this rule.
    */
-  private const string SENSITIVE_NAME = '/(authorization|cookie|token|secret|passw|signature|session|api[-_]?key|credential|hmac|(^|[-_])auth($|[-_])|^key$|^sig$|^code$|^hash$|csrf|x-request-inspector)/i';
+  private const string SENSITIVE_NAME = '/(authorization|cookie|token|secret|passw|signature|session|api[-_]?key|credential|hmac|csrf|x-request-inspector|(^|[-_])key$|(^|[-_])(auth|pass|pwd|otp)($|[-_])|^(key|sig|code|hash|ticket)$)/i';
 
   /**
-   * Values that carry credentials, whatever the header is called.
+   * Values that carry credentials, whatever their name.
    *
-   * HTTP authentication schemes (Basic, Bearer, Digest and so on), and JSON
-   * Web Tokens.
+   * HTTP authentication schemes (Basic, Bearer, Digest, "token" and so on),
+   * JSON Web Tokens, and the shapes of a few widely used keys: Stripe
+   * (sk_live_…), GitHub (ghp_…), Slack (xoxb-…) and AWS access key IDs.
    */
-  private const string SENSITIVE_VALUE = '/^\s*(basic|bearer|digest|negotiate|ntlm|hoba|mutual|aws4-hmac-sha256)\s|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\./i';
+  private const string SENSITIVE_VALUE = '/^\s*(basic|bearer|digest|negotiate|ntlm|hoba|mutual|aws4-hmac-sha256|token)\s|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|\b[srp]k_(live|test)_[A-Za-z0-9]{10,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abposr]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b/i';
+
+  /**
+   * Secrets shorter than this are not looked for elsewhere in a capture.
+   *
+   * Every value removed from the request is also looked for in everything
+   * else the capture holds (a query's values, a cache ID, a log line), and
+   * a very short one would match unrelated text.
+   */
+  public const int MIN_SECRET_LENGTH = 6;
 
   /**
    * Headers PHP and Symfony derive from Authorization; never stored at all.
@@ -49,15 +64,17 @@ final class RequestDescriber {
   /**
    * Core's paths that carry a secret in the path itself.
    *
-   * One-time login links (/user/reset/{uid}/{timestamp}/{hash}) and cron's
-   * key (/cron/{key}), after an optional language prefix. Any one leading
-   * segment counts as a prefix, since sites can choose their own; a content
-   * path such as /blog/cron/jobs then loses its last part, which is the safe
-   * way to be wrong.
+   * One-time login links (/user/reset/{uid}/{timestamp}/{hash}), account
+   * cancellation links (/user/{uid}/cancel/confirm/{timestamp}/{hash}) and
+   * cron's key (/cron/{key}), after an optional language prefix. Any one
+   * leading segment counts as a prefix, since sites can choose their own; a
+   * content path such as /blog/cron/jobs then loses its last part, which is
+   * the safe way to be wrong. The second group is the secret part.
    */
   private const array SECRET_PATHS = [
-    '#^((?:/[^/]+)?/user/reset/)[^?\#]+#',
-    '#^((?:/[^/]+)?/cron/)[^/?\#]+#',
+    '#^((?:/[^/]+)?/user/reset/)([^?\#]+)#',
+    '#^((?:/[^/]+)?/user/\d+/cancel/confirm/)([^?\#]+)#',
+    '#^((?:/[^/]+)?/cron/)([^/?\#]+)#',
   ];
 
   /**
@@ -152,6 +169,23 @@ final class RequestDescriber {
   }
 
   /**
+   * Replaces every occurrence of some secrets in a string.
+   *
+   * @param string $text
+   *   The text.
+   * @param list<string> $secrets
+   *   The secrets, longest first.
+   */
+  public static function scrub(string $text, array $secrets): string {
+    foreach ($secrets as $secret) {
+      if (str_contains($text, $secret)) {
+        return str_replace($secrets, self::REDACTED, $text);
+      }
+    }
+    return $text;
+  }
+
+  /**
    * Redacts the values of sensitive parameters in a query string.
    */
   public static function redactQuery(string $query): string {
@@ -162,8 +196,7 @@ final class RequestDescriber {
       }
       [$name, $value] = array_pad(explode('=', $pair, 2), 2, NULL);
       $name = (string) $name;
-      $decoded = urldecode($name);
-      $pairs[] = $value !== NULL && preg_match(self::SENSITIVE_NAME, $decoded) ? $name . '=' . rawurlencode(self::REDACTED) : $pair;
+      $pairs[] = $value !== NULL && self::isSecretParameter($name, $value) ? $name . '=' . rawurlencode(self::REDACTED) : $pair;
     }
     return implode('&', $pairs);
   }
@@ -200,6 +233,109 @@ final class RequestDescriber {
     }
     ksort($result);
     return $result;
+  }
+
+  /**
+   * Returns whether a query parameter is secret, by its name or its value.
+   *
+   * @param string $name
+   *   The name, URL-encoded as it was sent.
+   * @param string $value
+   *   The value, URL-encoded as it was sent.
+   */
+  private static function isSecretParameter(string $name, string $value): bool {
+    return (bool) preg_match(self::SENSITIVE_NAME, urldecode($name)) || self::isSecretValue(urldecode($value));
+  }
+
+  /**
+   * Returns every secret value a request carries, to be kept out of a capture.
+   *
+   * These are the values the rest of this class redacts: secret query
+   * parameters (of the request, and of the page it came from), the secret
+   * part of core's secret paths, headers that carry credentials (and the
+   * credential after an authentication scheme), the password PHP decodes from
+   * Basic authentication, and cookie values. They also turn up where no
+   * redaction by name can reach them: core's route cache ID holds the whole
+   * query string, path alias lookups hold the raw path, and a key may be
+   * looked up in the database by its value. Each is returned as it was sent
+   * and URL-encoded, only if at least MIN_SECRET_LENGTH long.
+   *
+   * @return list<string>
+   *   The secrets, longest first.
+   */
+  public static function secretsIn(Request $request): array {
+    $secrets = [];
+    $add = static function (string $value) use (&$secrets): void {
+      $value = trim($value);
+      if (strlen($value) >= self::MIN_SECRET_LENGTH) {
+        foreach ([$value, rawurlencode($value), urlencode($value)] as $form) {
+          $secrets[$form] = TRUE;
+        }
+      }
+    };
+    $urls = [(string) $request->getRequestUri()];
+    foreach (['HX-Current-URL', 'Referer'] as $header) {
+      $url = $request->headers->get($header);
+      if (is_string($url) && $url !== '') {
+        $urls[] = $url;
+      }
+    }
+    foreach ($urls as $url) {
+      $parts = parse_url($url);
+      if (!is_array($parts)) {
+        continue;
+      }
+      foreach (explode('&', $parts['query'] ?? '') as $pair) {
+        [$name, $value] = array_pad(explode('=', $pair, 2), 2, NULL);
+        if ($value !== NULL && self::isSecretParameter((string) $name, $value)) {
+          $add(urldecode($value));
+          $add($value);
+        }
+      }
+      $path = $parts['path'] ?? '';
+      $base = $request->getBasePath();
+      if ($base !== '' && str_starts_with($path, $base)) {
+        $path = substr($path, strlen($base));
+      }
+      foreach (self::SECRET_PATHS as $pattern) {
+        if (preg_match($pattern, $path, $matches)) {
+          $add($matches[2]);
+          // The hash on its own, as a query might carry it.
+          foreach (explode('/', $matches[2]) as $segment) {
+            if (!ctype_digit($segment)) {
+              $add($segment);
+            }
+          }
+        }
+      }
+    }
+    foreach ($request->cookies->all() as $value) {
+      if (is_string($value)) {
+        $add($value);
+      }
+    }
+    foreach ($request->headers->all() as $name => $values) {
+      $name = strtolower((string) $name);
+      foreach ($values as $value) {
+        $value = (string) $value;
+        if ($name === 'cookie') {
+          // Its values are in the cookie bag, added above.
+          continue;
+        }
+        if ($name === 'php-auth-pw' || $name === 'php-auth-digest') {
+          $add($value);
+        }
+        elseif (preg_match(self::SENSITIVE_NAME, $name) || self::isSecretValue($value)) {
+          $add($value);
+          if (preg_match('/^\s*[A-Za-z0-9-]+\s+(\S.*)$/', $value, $matches)) {
+            $add($matches[1]);
+          }
+        }
+      }
+    }
+    $list = array_map('strval', array_keys($secrets));
+    usort($list, static fn (string $a, string $b) => strlen($b) <=> strlen($a));
+    return $list;
   }
 
   /**

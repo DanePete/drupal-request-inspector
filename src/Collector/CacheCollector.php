@@ -91,6 +91,11 @@ final class CacheCollector implements CollectorInterface {
   private array $open = [];
 
   /**
+   * How complete the observation was when the observers were swapped in.
+   */
+  private ?string $swapped = NULL;
+
+  /**
    * Which part of the response is being rendered.
    *
    * "main" until the main content is done, then "page" while the regions are
@@ -224,8 +229,9 @@ final class CacheCollector implements CollectorInterface {
    */
   private function observeRendering(): string {
     if ($this->container->initialized('render_cache') && $this->service('render_cache') instanceof ObservingRenderCache) {
-      // Already swapped earlier in this PHP request.
-      return 'full';
+      // Already swapped earlier in this PHP request: as complete as it was
+      // then, never more.
+      return $this->swapped ?? 'full';
     }
     $partial = FALSE;
     foreach (self::RENDER_CACHE_CONSUMERS as $id) {
@@ -247,7 +253,7 @@ final class CacheCollector implements CollectorInterface {
     catch (\Throwable) {
       return 'none';
     }
-    return $partial ? 'partial' : 'full';
+    return $this->swapped = $partial ? 'partial' : 'full';
   }
 
   /**

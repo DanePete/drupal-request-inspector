@@ -205,4 +205,84 @@ final class RequestDescriberTest extends UnitTestCase {
     $this->assertStringEndsWith('…', $truncated);
   }
 
+  /**
+   * Tests the wider name rule and the value checks.
+   *
+   * Headers ending in -key, and the shapes of widely used keys, built here so
+   * that secret scanners do not take the fixtures for real ones.
+   */
+  public function testWiderNamesAndShapes(): void {
+    $stripe = implode('_', ['sk', 'live', str_repeat('a1', 12)]);
+    $github = implode('_', ['ghp', str_repeat('b2', 12)]);
+    $request = Request::create('/acme', 'GET', [], [], [], [
+      'HTTP_OCP_APIM_SUBSCRIPTION_KEY' => 'acme-subscription-value',
+      'HTTP_X_FUNCTIONS_KEY' => 'acme-functions-value',
+      'HTTP_X_ACCESS_KEY' => 'acme-access-value',
+      'HTTP_X_CONSUMER_KEY' => 'acme-consumer-value',
+      'HTTP_X_PASS' => 'acme-pass-value',
+      'HTTP_X_PAYMENTS' => $stripe,
+      'HTTP_X_CUSTOM' => 'token ' . $github,
+      'HTTP_X_MONKEY' => 'not-a-secret',
+    ]);
+    $result = RequestDescriber::headers($request->headers);
+    $secret = [
+      'ocp-apim-subscription-key',
+      'x-functions-key',
+      'x-access-key',
+      'x-consumer-key',
+      'x-pass',
+      'x-payments',
+      'x-custom',
+    ];
+    foreach ($secret as $name) {
+      $this->assertSame('[redacted]', $result[$name], $name);
+    }
+    $this->assertSame('not-a-secret', $result['x-monkey']);
+
+    $jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhY21lIn0.acmeSignature';
+    $query = RequestDescriber::uri(Request::create('/acme', 'GET', [
+      'pwd' => 'acme-pwd-value',
+      'pass' => 'acme-pass-value',
+      'otp' => '123456',
+      'ticket' => 'ST-acme-ticket',
+      'next' => $jwt,
+      'page' => '2',
+    ]));
+    $this->assertSame('/acme?next=%5Bredacted%5D&otp=%5Bredacted%5D&page=2&pass=%5Bredacted%5D&pwd=%5Bredacted%5D&ticket=%5Bredacted%5D', $query);
+    $this->assertSame('/user/2/cancel/confirm/[redacted]', RequestDescriber::uri(Request::create('/user/2/cancel/confirm/1700000000/acmeCancelHash')));
+  }
+
+  /**
+   * Tests that every secret a request carries is found, to be kept out.
+   */
+  public function testSecretsIn(): void {
+    $request = Request::create('/user/reset/2/1700000000/acmeResetHash/login?api_key=northwind-key-value&page=2', 'GET', [], [
+      'SESSacme' => 'acme-session-cookie-value',
+    ], [], [
+      'HTTP_AUTHORIZATION' => 'Bearer acme-bearer-value',
+      'HTTP_REFERER' => 'http://localhost/node/1?token=acme-csrf-value',
+    ]);
+    $secrets = RequestDescriber::secretsIn($request);
+    $expected = [
+      'northwind-key-value',
+      'acmeResetHash',
+      '2/1700000000/acmeResetHash/login',
+      'acme-bearer-value',
+      'Bearer acme-bearer-value',
+      'acme-csrf-value',
+      'acme-session-cookie-value',
+    ];
+    foreach ($expected as $secret) {
+      $this->assertContains($secret, $secrets);
+    }
+    $this->assertNotContains('1700000000', $secrets, 'A timestamp alone is not a secret.');
+    $this->assertNotContains('2', $secrets);
+    // Longest first, so a secret inside another is replaced as part of it.
+    $lengths = array_map('strlen', $secrets);
+    $sorted = $lengths;
+    rsort($sorted);
+    $this->assertSame($sorted, $lengths);
+    $this->assertSame('route:[query]=api_key=[redacted]&page=2', RequestDescriber::scrub('route:[query]=api_key=northwind-key-value&page=2', $secrets));
+  }
+
 }

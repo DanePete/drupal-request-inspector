@@ -87,10 +87,15 @@ final class ProfileBuilder {
       'custom' => [],
       'truncated' => [],
     ];
+    // Every secret the request carried, wherever it ended up: a query's
+    // values, a cache ID, a log line, an error, an outbound URL. Before
+    // subscribers see the capture, and again in what they add to it.
+    $secrets = $recording->secretList();
+    $profile = self::scrub($profile, $secrets);
     if ($recording->mode === Recording::MODE_REQUEST) {
       $event = new ProfileCollectedEvent($profile);
       $this->eventDispatcher->dispatch($event);
-      $profile['custom'] = $event->getSections();
+      $profile['custom'] = self::scrub($event->getSections(), $secrets);
     }
     $profile['highlights'] = self::highlights($profile);
     // The summary is taken from the whole capture, before anything is left
@@ -99,6 +104,29 @@ final class ProfileBuilder {
     $profile = self::enforceSize($profile, (int) $recording->limit('max_profile_size') - strlen(serialize($summary)));
     $profile['summary'] = $summary;
     return $profile;
+  }
+
+  /**
+   * Replaces every occurrence of some secrets, anywhere in a capture.
+   *
+   * @param array<mixed> $data
+   *   The capture, or part of it.
+   * @param list<string> $secrets
+   *   The secrets, longest first.
+   *
+   * @return array<mixed>
+   *   The data without them.
+   */
+  public static function scrub(array $data, array $secrets): array {
+    if ($secrets === []) {
+      return $data;
+    }
+    array_walk_recursive($data, static function (mixed &$value) use ($secrets): void {
+      if (is_string($value) && $value !== '') {
+        $value = RequestDescriber::scrub($value, $secrets);
+      }
+    });
+    return $data;
   }
 
   /**

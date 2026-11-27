@@ -51,14 +51,9 @@ It is built to be safe on a live site:
 - The inspected page's markup is never changed. Captures are read on a
   separate page, so neither the page nor its cache entries change.
 - What is captured is capped per request, kept in expirable storage, and
-  removed automatically. Never stored: credentials (the Authorization header,
-  the password PHP decodes from it, and any value carrying Basic, Bearer,
-  Digest or similar credentials or a JSON Web Token, whatever the header is
-  called), cookies, CSRF tokens, session identifiers and session data (values
-  of queries on the sessions table, table prefix or not), parameters named like
-  keys or tokens in any URL, and the secret part of core's one-time login and
-  cron URLs. Secrets in the paths of other modules' pages or of outbound
-  calls cannot be recognized, and are stored as they are.
+  removed automatically. Credentials, cookies, CSRF tokens, session data and
+  other secrets are redacted by the rule set out in "What is kept out of a
+  capture" below. Secrets in other shapes may not be recognized.
 - A capture covers the request up to the end of its response. Work done after
   the response, such as automated cron, belongs to no request in particular
   and is left out.
@@ -158,7 +153,9 @@ memory, made with methods earlier middlewares have already used, so a request
 pays little more than the call itself. Everything else is injected as a
 service closure and is never constructed on those requests, and no other
 class of the module is loaded. The anonymous check's own route is recognized
-here too, so the render observers can be in place before anything renders.
+here too, so the render observers can be in place before anything renders:
+only for a logged-in user's request that carries the route's CSRF token, so an
+anonymous request builds nothing.
 
 A browser activation is a flag in the developer's own session, holding their
 user ID, an expiry time and an epoch. A token for API clients carries the same
@@ -233,6 +230,41 @@ to render the page afresh. The kill switch is released for the check and
 restored afterwards, and messages the page adds are removed. Anything the page
 writes straight into the developer's own session through the session service
 is reported, then undone.
+
+### What is kept out of a capture
+
+The rule, applied to request and response headers, to query parameters (of
+the request, of the page it came from, of outbound calls and of URLs in
+error messages), and to paths:
+
+- **By name.** A header or query parameter whose name contains `token`,
+  `secret`, `passw`, `signature`, `session`, `cookie`, `authorization`,
+  `credential`, `hmac`, `csrf` or `api-key` (with any separator); ends in
+  `key`; has `auth`, `pass`, `pwd` or `otp` as a part of its name; or is
+  `key`, `sig`, `code`, `hash` or `ticket`. `Set-Cookie` keeps the cookie's
+  name only.
+- **By value**, whatever it is called: values that start with an HTTP
+  authentication scheme (Basic, Bearer, Digest, Negotiate, NTLM, HOBA, Mutual,
+  AWS4-HMAC-SHA256, `token`), JSON Web Tokens, and the shapes of Stripe,
+  GitHub, Slack and AWS keys. `PHP_AUTH_PW` and the other values PHP decodes
+  from an Authorization header are dropped altogether.
+- **In core's paths:** the secret part of one-time login links
+  (`/user/reset/…`), account cancellation links (`/user/{uid}/cancel/confirm/…`)
+  and cron URLs (`/cron/{key}`).
+- **Wherever else it turns up.** Every value removed by the rules above, the
+  session ID and its hash, and cookie values, if six characters or longer, is
+  also replaced anywhere else in the capture before it is stored or handed to
+  `ProfileCollectedEvent` subscribers: in query values (core's route cache ID
+  holds the whole query string, and path alias lookups hold the raw path), log
+  lines, errors and outbound URLs.
+- **Database values:** every value of a query on the sessions table, and
+  anything that looks like a password hash. Turning off "Record query values"
+  keeps all query values out.
+
+Secrets in other shapes, such as a custom header or parameter with an
+ordinary name, a token shorter than six characters, or a secret in the path of
+another module's page or of an outbound call, may not be recognized and may be
+stored as they are. Request and response bodies are never stored.
 
 ### Storage
 

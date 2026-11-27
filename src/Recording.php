@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\request_inspector;
 
+use Drupal\request_inspector\Profile\RequestDescriber;
+
 /**
  * The data collected while one request is inspected.
  *
@@ -88,9 +90,21 @@ final class Recording {
    * Adds a value that must never be stored, in any form it is found.
    */
   public function addSecret(string $value): void {
-    if ($value !== '') {
+    if (strlen($value) >= RequestDescriber::MIN_SECRET_LENGTH) {
       $this->secrets[$value] = TRUE;
     }
+  }
+
+  /**
+   * Returns the secrets to keep out of the capture, longest first.
+   *
+   * @return list<string>
+   *   The secrets.
+   */
+  public function secretList(): array {
+    $list = array_map('strval', array_keys($this->secrets));
+    usort($list, static fn (string $a, string $b) => strlen($b) <=> strlen($a));
+    return $list;
   }
 
   /**

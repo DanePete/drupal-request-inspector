@@ -87,3 +87,20 @@ request_inspector_test.public:
   requirements:
     # Open on purpose: a response a CDN may keep, whoever asks for it.
     _access: 'TRUE'
+
+request_inspector_test.links:
+  path: '/request-inspector-test/links'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::links'
+  requirements:
+    # Open on purpose: a page that links to the protected route below.
+    _access: 'TRUE'
+
+request_inspector_test.protected:
+  path: '/request-inspector-test/protected'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::protectedAction'
+  requirements:
+    # Open on purpose, apart from the CSRF token in the link.
+    _access: 'TRUE'
+    _csrf_token: 'TRUE'

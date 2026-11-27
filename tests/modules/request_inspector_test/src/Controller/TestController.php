@@ -9,6 +9,7 @@ use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Security\TrustedCallbackInterface;
+use Drupal\Core\Url;
 use GuzzleHttp\ClientInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -183,6 +184,32 @@ final class TestController extends ControllerBase implements TrustedCallbackInte
       $this->database->select('users_field_data', 'u')->fields('u', ['uid'])->condition('uid', $i % 50)->execute()?->fetchField();
     }
     return ['#markup' => 'Heavy', '#cache' => ['max-age' => 0]];
+  }
+
+  /**
+   * A page with a link to a CSRF-protected route.
+   *
+   * @return array<string, mixed>
+   *   A render array.
+   */
+  public function links(): array {
+    return [
+      'link' => [
+        '#type' => 'link',
+        '#title' => 'Acme protected action',
+        '#url' => Url::fromRoute('request_inspector_test.protected'),
+      ],
+    ];
+  }
+
+  /**
+   * A route reached only with a CSRF token in its URL.
+   *
+   * @return array<string, mixed>
+   *   A render array.
+   */
+  public function protectedAction(): array {
+    return ['#markup' => 'Acme protected action done', '#cache' => ['max-age' => 0]];
   }
 
   /**

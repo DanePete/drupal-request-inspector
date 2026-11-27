@@ -230,4 +230,36 @@ final class ProfileBuilderTest extends UnitTestCase {
     $this->assertSame(['1', '', '1.5'], $sections['acme']['rows'][0]);
   }
 
+  /**
+   * Tests that a registered secret is removed wherever it ended up.
+   *
+   * In a query's values (core's route cache ID holds the query string), a
+   * log line, the payload subscribers are handed, and what they add.
+   */
+  public function testSecretsScrubbedEverywhere(): void {
+    $recording = self::recording();
+    $recording->addSecret('northwind-key-value');
+    $recording->addSecret('abc');
+    $this->assertSame(['northwind-key-value'], $recording->secretList(), 'Values too short to look for are not kept.');
+    $sections = [
+      'database' => [
+        'count' => 1,
+        'queries' => [['args' => [':cid' => 'route:[query_parameters]=api_key=northwind-key-value&page=2:/acme']]],
+      ],
+      'logs' => ['entries' => [['message' => 'Key northwind-key-value was used.']]],
+    ];
+    $seen = NULL;
+    $dispatcher = new EventDispatcher();
+    $dispatcher->addListener(ProfileCollectedEvent::class, static function (ProfileCollectedEvent $event) use (&$seen): void {
+      $seen = serialize($event->profile);
+      $event->addSection('acme', 'Acme', ['Key'], [['northwind-key-value']]);
+    });
+    $profile = (new ProfileBuilder($dispatcher))->build($recording, $sections);
+    $this->assertStringNotContainsString('northwind-key-value', (string) $seen);
+    $this->assertStringNotContainsString('northwind-key-value', serialize($profile));
+    $this->assertSame('route:[query_parameters]=api_key=[redacted]&page=2:/acme', $profile['sections']['database']['queries'][0]['args'][':cid']);
+    $this->assertSame('Key [redacted] was used.', $profile['sections']['logs']['entries'][0]['message']);
+    $this->assertSame([['[redacted]']], $profile['custom']['acme']['rows']);
+  }
+
 }

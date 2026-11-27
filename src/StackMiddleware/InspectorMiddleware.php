@@ -78,9 +78,7 @@ final class InspectorMiddleware implements HttpKernelInterface {
     }
     if (!$this->isRequested($request)) {
       if ($this->isAnonymousCheck($request)) {
-        /** @var \Drupal\request_inspector\Collector\CacheCollector $collector */
-        $collector = ($this->cacheCollector)();
-        $collector->prepareObservers();
+        $this->prepareCheck($request);
       }
       return $this->httpKernel->handle($request, $type, $catch);
     }
@@ -128,6 +126,30 @@ final class InspectorMiddleware implements HttpKernelInterface {
     return $session->isStarted()
       && $session->get(self::SESSION_KEY) !== NULL
       && !$this->isOwnPage($request);
+  }
+
+  /**
+   * Gets the render observers ready for the anonymous check.
+   *
+   * Core creates the renderer as soon as kernel.request is first dispatched
+   * (a listener depends on it), before routing checks access, so the
+   * observers must be in place here, before the request is handled. Only for
+   * a logged-in user's request that carries a CSRF token: an anonymous
+   * request, or one without a token, builds nothing, and anyone else is
+   * refused by routing a moment later. Until a recording starts, the
+   * observers pass every call straight through.
+   */
+  private function prepareCheck(Request $request): void {
+    if (!$request->query->has('token') || !$request->hasSession()) {
+      return;
+    }
+    $session = $request->getSession();
+    if (!$session->isStarted() || (int) $session->get('uid', 0) === 0) {
+      return;
+    }
+    /** @var \Drupal\request_inspector\Collector\CacheCollector $collector */
+    $collector = ($this->cacheCollector)();
+    $collector->prepareObservers();
   }
 
   /**
