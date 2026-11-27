@@ -34,7 +34,6 @@ variables:
   # design-review screenshots (group request_inspector_benchmark, in
   # tests/src/Benchmark) are run by hand.
   _PHPUNIT_TESTGROUPS: 'request_inspector'
-  _PHPUNIT_EXTRA: '--group request_inspector'
 
 ################
 # The default PHPUnit job runs on MariaDB. The module issues no SQL of its

@@ -6,6 +6,7 @@ namespace Drupal\request_inspector\Form;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Datetime\DateFormatterInterface;
+use Drupal\Core\DependencyInjection\AutowireTrait;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\request_inspector\Activation\ActivationManager;
@@ -21,6 +22,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * properties it can see and write.
  */
 final class ToggleForm extends FormBase {
+
+  // FormBase uses this trait from Drupal 11.4 on; 11.3 needs it here.
+  use AutowireTrait;
 
   public function __construct(
     protected ActivationManager $activationManager,

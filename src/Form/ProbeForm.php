@@ -6,6 +6,7 @@ namespace Drupal\request_inspector\Form;
 
 use Drupal\Core\Access\CsrfTokenGenerator;
 use Drupal\Core\Access\RoutePathGenerationTrait;
+use Drupal\Core\DependencyInjection\AutowireTrait;
 use Drupal\Core\Flood\FloodInterface;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
@@ -22,6 +23,9 @@ use Drupal\request_inspector\Profile\RequestDescriber;
  * so a developer can run a limited number per hour.
  */
 final class ProbeForm extends FormBase {
+
+  // FormBase uses this trait from Drupal 11.4 on; 11.3 needs it here.
+  use AutowireTrait;
 
   use RoutePathGenerationTrait;
 

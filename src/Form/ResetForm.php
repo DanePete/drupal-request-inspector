@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\request_inspector\Form;
 
+use Drupal\Core\DependencyInjection\AutowireTrait;
 use Drupal\Core\Form\ConfirmFormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
@@ -17,6 +18,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * Turns the inspector off for every developer and deletes every capture.
  */
 final class ResetForm extends ConfirmFormBase {
+
+  // FormBase uses this trait from Drupal 11.4 on; 11.3 needs it here.
+  use AutowireTrait;
 
   public function __construct(
     protected ActivationManager $activationManager,
