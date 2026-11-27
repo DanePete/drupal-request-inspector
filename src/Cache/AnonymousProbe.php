@@ -12,6 +12,7 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AccountSwitcherInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\request_inspector\PageCache\InspectableKillSwitch;
+use Drupal\request_inspector\Profile\RequestDescriber;
 use Drupal\request_inspector\Profiler;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -193,7 +194,7 @@ final class AnonymousProbe {
     $recording->data['cache']['session'] = ['started' => $keys !== [], 'keys' => $keys];
 
     $profile = $this->profiler->finishProbe($recording);
-    $profile['probe_path'] = $path;
+    $profile['probe_path'] = RequestDescriber::redactPathAndQuery($path);
     return $profile;
   }
 

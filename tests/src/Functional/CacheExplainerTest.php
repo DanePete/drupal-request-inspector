@@ -240,6 +240,15 @@ final class CacheExplainerTest extends BrowserTestBase {
       $this->assertSame(['not_stored', 'dpc.error_page'], [$verdict['status'], $verdict['code']], $path);
     }
 
+    // A path with a secret in it: stored, and shown again, redacted.
+    $this->submitForm(['path' => '/request-inspector-test/cacheable?api_key=ProbePathKey123456'], 'Check as an anonymous visitor');
+    $profile = $this->profiles()->loadOwn($token, $this->uid);
+    $this->assertIsArray($profile);
+    $this->assertSame('/request-inspector-test/cacheable?api_key=%5Bredacted%5D', $profile['probe_path']);
+    $this->assertSame($profile['probe_path'], $profile['probe']['probe_path']);
+    $this->assertStringNotContainsString('ProbePathKey123456', serialize($profile));
+    $this->assertSession()->responseNotContains('ProbePathKey123456');
+
     // The check rendered the page but stored nothing in Page Cache.
     $this->drupalLogout();
     $anonymous = $this->request('/request-inspector-test/uncacheable', [], FALSE);

@@ -262,4 +262,27 @@ final class ProfileBuilderTest extends UnitTestCase {
     $this->assertSame([['[redacted]']], $profile['custom']['acme']['rows']);
   }
 
+  /**
+   * Tests both directions: secrets leave values, SQL keeps its columns.
+   *
+   * A secret that is also a word, such as a column name, is removed from
+   * query values and cache IDs, but never from a statement's identifiers.
+   */
+  public function testSqlStaysReadable(): void {
+    $recording = self::recording();
+    $recording->addSecret('created');
+    $sql = 'SELECT "cid", "data", "created" FROM "cache_data" WHERE "cid" IN ( :cids__0 )';
+    $sections = [
+      'database' => [
+        'count' => 1,
+        'queries' => [['sql' => $sql, 'args' => [':cids__0' => 'route:[query_parameters]=sort=created']]],
+        'repeated' => [['sql' => $sql, 'count' => 6, 'infrastructure' => TRUE]],
+      ],
+    ];
+    $profile = (new ProfileBuilder(new EventDispatcher()))->build($recording, $sections);
+    $this->assertSame($sql, $profile['sections']['database']['queries'][0]['sql']);
+    $this->assertSame($sql, $profile['sections']['database']['repeated'][0]['sql']);
+    $this->assertSame('route:[query_parameters]=sort=[redacted]', $profile['sections']['database']['queries'][0]['args'][':cids__0']);
+  }
+
 }

@@ -241,13 +241,16 @@ error messages), and to paths:
   `secret`, `passw`, `signature`, `session`, `cookie`, `authorization`,
   `credential`, `hmac`, `csrf` or `api-key` (with any separator); ends in
   `key`; has `auth`, `pass`, `pwd` or `otp` as a part of its name; or is
-  `key`, `sig`, `code`, `hash` or `ticket`. `Set-Cookie` keeps the cookie's
-  name only.
+  `key`, `sig`, `code`, `hash` or `ticket`. Each part of an array-shaped
+  name counts too (`key[]`, `pass[x]`, `api[key]`). `Set-Cookie` keeps the
+  cookie's name only.
 - **By value**, whatever it is called: values that start with an HTTP
   authentication scheme (Basic, Bearer, Digest, Negotiate, NTLM, HOBA, Mutual,
   AWS4-HMAC-SHA256, `token`), JSON Web Tokens, and the shapes of Stripe,
-  GitHub, Slack and AWS keys. `PHP_AUTH_PW` and the other values PHP decodes
-  from an Authorization header are dropped altogether.
+  GitHub, Slack and AWS keys. In a query string, where words are common, a
+  scheme counts only when a single token follows it, so a search for "basic
+  income" is kept. `PHP_AUTH_PW` and the other values PHP decodes from an
+  Authorization header are dropped altogether.
 - **In core's paths:** the secret part of one-time login links
   (`/user/reset/…`), account cancellation links (`/user/{uid}/cancel/confirm/…`)
   and cron URLs (`/cron/{key}`).
@@ -256,7 +259,12 @@ error messages), and to paths:
   also replaced anywhere else in the capture before it is stored or handed to
   `ProfileCollectedEvent` subscribers: in query values (core's route cache ID
   holds the whole query string, and path alias lookups hold the raw path), log
-  lines, errors and outbound URLs.
+  lines, errors and outbound URLs. SQL statements keep their identifiers and
+  keywords; only their string literals are scrubbed. Cookie and query values
+  that are plain words (letters only, under twelve characters, such as
+  `created`) are not looked for elsewhere, since they would match unrelated
+  text; they are still redacted where they were sent.
+- **The anonymous check's path** is stored and shown again by the same rules.
 - **Database values:** every value of a query on the sessions table, and
   anything that looks like a password hash. Turning off "Record query values"
   keeps all query values out.

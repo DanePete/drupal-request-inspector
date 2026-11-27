@@ -41,7 +41,29 @@ final class RequestDescriber {
    * JSON Web Tokens, and the shapes of a few widely used keys: Stripe
    * (sk_live_…), GitHub (ghp_…), Slack (xoxb-…) and AWS access key IDs.
    */
-  private const string SENSITIVE_VALUE = '/^\s*(basic|bearer|digest|negotiate|ntlm|hoba|mutual|aws4-hmac-sha256|token)\s|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|\b[srp]k_(live|test)_[A-Za-z0-9]{10,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abposr]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b/i';
+  private const string SENSITIVE_VALUE = '/^\s*(basic|bearer|digest|negotiate|ntlm|hoba|mutual|aws4-hmac-sha256|token)\s|' . self::KEY_SHAPES . '/i';
+
+  /**
+   * The same for a query parameter's value, where words are common.
+   *
+   * "basic income" is a search, not a credential: in a query string an
+   * authentication scheme counts only when a token follows it alone.
+   */
+  private const string SENSITIVE_QUERY_VALUE = '/^\s*(basic|bearer|digest|negotiate|ntlm|hoba|mutual|aws4-hmac-sha256|token)\s+[A-Za-z0-9._~+\/=-]{8,}\s*$|' . self::KEY_SHAPES . '/i';
+
+  /**
+   * JSON Web Tokens, and the shapes of widely used keys.
+   */
+  private const string KEY_SHAPES = '\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|\b[srp]k_(live|test)_[A-Za-z0-9]{10,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abposr]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b';
+
+  /**
+   * Values that are plain words: never looked for elsewhere in a capture.
+   *
+   * A cookie or a key-named parameter often holds a word ("created",
+   * "grid"); looked for everywhere, it would turn up in unrelated text. It is
+   * still redacted where it was sent.
+   */
+  private const string WORD = '/^[A-Za-z]{1,11}$/';
 
   /**
    * Secrets shorter than this are not looked for elsewhere in a capture.
@@ -169,6 +191,31 @@ final class RequestDescriber {
   }
 
   /**
+   * Redacts a path with its query string, as given to the anonymous check.
+   */
+  public static function redactPathAndQuery(string $path): string {
+    $parts = explode('?', $path, 2);
+    $query = $parts[1] ?? '';
+    return self::truncate(self::redactPath($parts[0]) . ($query !== '' ? '?' . self::redactQuery($query) : ''), 2048);
+  }
+
+  /**
+   * Replaces secrets in an SQL statement's string literals only.
+   *
+   * Identifiers ("created") and keywords are never touched, so a secret
+   * that is also a column name leaves the statement readable. Values reach
+   * a statement as placeholders anyway, and are scrubbed with its arguments.
+   *
+   * @param string $sql
+   *   The statement.
+   * @param list<string> $secrets
+   *   The secrets, longest first.
+   */
+  public static function scrubSql(string $sql, array $secrets): string {
+    return preg_replace_callback("/'(?:[^'\\\\]|\\\\.|'')*'/s", static fn (array $match) => self::scrub($match[0], $secrets), $sql) ?? $sql;
+  }
+
+  /**
    * Replaces every occurrence of some secrets in a string.
    *
    * @param string $text
@@ -244,7 +291,16 @@ final class RequestDescriber {
    *   The value, URL-encoded as it was sent.
    */
   private static function isSecretParameter(string $name, string $value): bool {
-    return (bool) preg_match(self::SENSITIVE_NAME, urldecode($name)) || self::isSecretValue(urldecode($value));
+    // An array-shaped name ("key[]", "pass[x]", "api[key]") is secret if the
+    // whole name, or any part of it, is.
+    $decoded = urldecode($name);
+    $parts = preg_split('/[\[\]]+/', $decoded, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    foreach ([$decoded, ...$parts] as $part) {
+      if (preg_match(self::SENSITIVE_NAME, $part)) {
+        return TRUE;
+      }
+    }
+    return (bool) preg_match(self::SENSITIVE_QUERY_VALUE, urldecode($value));
   }
 
   /**
@@ -265,8 +321,11 @@ final class RequestDescriber {
    */
   public static function secretsIn(Request $request): array {
     $secrets = [];
-    $add = static function (string $value) use (&$secrets): void {
+    $add = static function (string $value, bool $wordsToo = TRUE) use (&$secrets): void {
       $value = trim($value);
+      if (!$wordsToo && preg_match(self::WORD, $value)) {
+        return;
+      }
       if (strlen($value) >= self::MIN_SECRET_LENGTH) {
         foreach ([$value, rawurlencode($value), urlencode($value)] as $form) {
           $secrets[$form] = TRUE;
@@ -288,8 +347,8 @@ final class RequestDescriber {
       foreach (explode('&', $parts['query'] ?? '') as $pair) {
         [$name, $value] = array_pad(explode('=', $pair, 2), 2, NULL);
         if ($value !== NULL && self::isSecretParameter((string) $name, $value)) {
-          $add(urldecode($value));
-          $add($value);
+          $add(urldecode($value), FALSE);
+          $add($value, FALSE);
         }
       }
       $path = $parts['path'] ?? '';
@@ -311,7 +370,7 @@ final class RequestDescriber {
     }
     foreach ($request->cookies->all() as $value) {
       if (is_string($value)) {
-        $add($value);
+        $add($value, FALSE);
       }
     }
     foreach ($request->headers->all() as $name => $values) {

@@ -16,6 +16,7 @@ use Drupal\request_inspector\Display\RecentList;
 use Drupal\request_inspector\Form\ProbeForm;
 use Drupal\request_inspector\Form\ToggleForm;
 use Drupal\request_inspector\Profile\ProfileStorage;
+use Drupal\request_inspector\Profile\RequestDescriber;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -181,8 +182,12 @@ final class ProfileController extends ControllerBase {
     }
     // Keep what the comparison needs; the probe's full query list and logs
     // belong to a page view nobody asked to inspect in detail.
+    // The path as given can carry a secret in its query string or path;
+    // what is stored and shown again is redacted by the same rules as any
+    // URL. The probe's own capture was already scrubbed of its secrets.
+    $shownPath = RequestDescriber::redactPathAndQuery($path);
     $profile['probe'] = [
-      'probe_path' => $path,
+      'probe_path' => $shownPath,
       'created' => $result['created'],
       'response' => ['status' => $result['response']['status'] ?? NULL],
       'timing' => $result['timing'],
@@ -195,7 +200,7 @@ final class ProfileController extends ControllerBase {
       ],
       'notes' => $result['notes'],
     ];
-    $profile['probe_path'] = $path;
+    $profile['probe_path'] = $shownPath;
     $this->storage->replace($profile);
     return new RedirectResponse($back());
   }

@@ -109,6 +109,10 @@ final class ProfileBuilder {
   /**
    * Replaces every occurrence of some secrets, anywhere in a capture.
    *
+   * Values, cache IDs, log lines, errors and URLs are scrubbed throughout;
+   * an SQL statement (any value under the key "sql") only in its string
+   * literals, so that it stays readable.
+   *
    * @param array<mixed> $data
    *   The capture, or part of it.
    * @param list<string> $secrets
@@ -121,9 +125,11 @@ final class ProfileBuilder {
     if ($secrets === []) {
       return $data;
     }
-    array_walk_recursive($data, static function (mixed &$value) use ($secrets): void {
+    array_walk_recursive($data, static function (mixed &$value, int|string $key) use ($secrets): void {
       if (is_string($value) && $value !== '') {
-        $value = RequestDescriber::scrub($value, $secrets);
+        // An SQL statement keeps its identifiers and keywords: only its
+        // string literals can hold a value.
+        $value = $key === 'sql' ? RequestDescriber::scrubSql($value, $secrets) : RequestDescriber::scrub($value, $secrets);
       }
     });
     return $data;

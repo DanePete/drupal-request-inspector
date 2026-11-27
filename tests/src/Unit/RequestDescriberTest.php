@@ -285,4 +285,65 @@ final class RequestDescriberTest extends UnitTestCase {
     $this->assertSame('route:[query]=api_key=[redacted]&page=2', RequestDescriber::scrub('route:[query]=api_key=northwind-key-value&page=2', $secrets));
   }
 
+  /**
+   * Tests that array-shaped parameter names follow the name rule.
+   */
+  public function testArrayNames(): void {
+    $request = Request::create('/acme', 'GET', [
+      'key' => ['ArrayKeySecret111'],
+      'pass' => ['x' => 'ArrayPassSecret222'],
+      'api' => ['key' => 'ArrayApiSecret333'],
+      'page' => ['2'],
+    ]);
+    $uri = RequestDescriber::uri($request);
+    foreach (['ArrayKeySecret111', 'ArrayPassSecret222', 'ArrayApiSecret333'] as $secret) {
+      $this->assertStringNotContainsString($secret, $uri);
+      $this->assertContains($secret, RequestDescriber::secretsIn($request));
+    }
+    // An array of ordinary parameters is left alone.
+    $this->assertStringContainsString('page%5B0%5D=2', $uri);
+  }
+
+  /**
+   * Tests that words are not taken for secrets where words are common.
+   *
+   * A search for "basic income" is not a credential, and a word-valued
+   * cookie or key-named parameter is not looked for elsewhere in a capture,
+   * although the parameter itself is still redacted where it was sent.
+   */
+  public function testWords(): void {
+    $request = Request::create('/acme', 'GET', [
+      'q' => 'basic income',
+      'sort_key' => 'created',
+      'api_key' => 'northwind-key-value',
+    ], ['acme_pref' => 'created']);
+    $uri = RequestDescriber::uri($request);
+    $this->assertStringContainsString('q=basic%20income', $uri);
+    $this->assertStringContainsString('sort_key=%5Bredacted%5D', $uri);
+    $secrets = RequestDescriber::secretsIn($request);
+    $this->assertNotContains('created', $secrets);
+    $this->assertNotContains('basic income', $secrets);
+    $this->assertContains('northwind-key-value', $secrets);
+    // A credential in a query string is still one: a scheme and a token.
+    $this->assertStringContainsString('auth_header=%5Bredacted%5D', RequestDescriber::uri(Request::create('/acme', 'GET', ['auth_header' => 'x'])));
+    $this->assertStringContainsString('h=%5Bredacted%5D', RequestDescriber::uri(Request::create('/acme', 'GET', ['h' => 'Bearer acmeBearer0123'])));
+  }
+
+  /**
+   * Tests the path given to the anonymous check, as it is stored.
+   */
+  public function testRedactPathAndQuery(): void {
+    $this->assertSame('/request-inspector-test/cacheable?api_key=%5Bredacted%5D&page=2', RequestDescriber::redactPathAndQuery('/request-inspector-test/cacheable?api_key=ProbePathKey123456&page=2'));
+    $this->assertSame('/user/reset/[redacted]', RequestDescriber::redactPathAndQuery('/user/reset/2/1700000000/acmeHash'));
+    $this->assertSame('/node/1', RequestDescriber::redactPathAndQuery('/node/1'));
+  }
+
+  /**
+   * Tests that SQL keeps its identifiers, while its literals are scrubbed.
+   */
+  public function testScrubSql(): void {
+    $sql = 'SELECT "cid", "data", "created" FROM "cache_data" WHERE "cid" = \'route:created\' AND "tags" LIKE \'it\'\'s created\'';
+    $this->assertSame('SELECT "cid", "data", "created" FROM "cache_data" WHERE "cid" = \'route:[redacted]\' AND "tags" LIKE \'it\'\'s [redacted]\'', RequestDescriber::scrubSql($sql, ['created']));
+  }
+
 }
