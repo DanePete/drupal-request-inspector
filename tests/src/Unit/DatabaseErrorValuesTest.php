@@ -33,9 +33,38 @@ final class DatabaseErrorValuesTest extends UnitTestCase {
   public function testScrub(string $error, string $expected): void {
     $scrubbed = DatabaseCollector::scrubErrorValues($error);
     $this->assertSame($expected, $scrubbed);
-    foreach (['jane.doe@northwind.example.test', 'northwind-private-note', 'northwind-42', 'it\'s northwind'] as $value) {
+    $values = [
+      'jane.doe@north',
+      'northwind-private-note',
+      'northwind-42',
+      'it\'s northwind',
+      'TRUE',
+      '=NULL',
+    ];
+    foreach ($values as $value) {
       $this->assertStringNotContainsString($value, $scrubbed);
     }
+  }
+
+  /**
+   * Tests writing a query's values as Drupal 12's exceptions list them.
+   *
+   * The list is removed exactly where an exception carries its values.
+   */
+  public function testValueList(): void {
+    $this->assertSame("; [:a='x\\ny', :b=NULL, :c=TRUE, :d=FALSE, :e=42, :f=1.5, 0='z', :g=stdClass]", DatabaseCollector::valueList([
+      ':a' => "x\ny",
+      ':b' => NULL,
+      ':c' => TRUE,
+      ':d' => FALSE,
+      ':e' => 42,
+      ':f' => 1.5,
+      0 => 'z',
+      ':g' => new \stdClass(),
+    ]));
+    // Drupal 11's exceptions carry no list of their own.
+    $this->assertNull(DatabaseCollector::valueListOf(new \RuntimeException('SQLSTATE[23000]')));
+    $this->assertNull(DatabaseCollector::valueListOf(NULL));
   }
 
   /**
@@ -91,6 +120,41 @@ final class DatabaseErrorValuesTest extends UnitTestCase {
       'A log line of an exception, its list cut short by truncation' => [
         'Drupal\Core\Database\IntegrityConstraintViolationException: SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: ' . $sql . "; Array\n(\n    [:db_insert_placeholder_0] => jane.doe@north",
         'Drupal\Core\Database\IntegrityConstraintViolationException: SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: ' . $sql . '; [redacted]',
+      ],
+      // Drupal 12 lists the values after the statement as "; [:name=…]",
+      // built by SqlExecutionInfo::toCompactString(), and core's logger
+      // adds " in Class->method() (line … of …)." to the log line.
+      'Drupal 12, one placeholder' => [
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: SELECT 1 FROM \"acme_customer\" WHERE \"email\" = :email; [:email='jane.doe@northwind.example.test']",
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: SELECT 1 FROM \"acme_customer\" WHERE \"email\" = :email; [redacted]",
+      ],
+      'Drupal 12, several placeholders, MySQL' => [
+        "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'jane.doe@northwind.example.test' for key 'PRIMARY': " . $sql . "; [:db_insert_placeholder_0='jane.doe@northwind.example.test', :db_insert_placeholder_1='northwind-private-note']",
+        "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '[redacted]' for key 'PRIMARY': " . $sql . '; [redacted]',
+      ],
+      'Drupal 12, a value with a quote, a list start, a bracket and a placeholder in it' => [
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: " . $sql . "; [:db_insert_placeholder_0='it's northwind; [x], :x=northwind-42', :db_insert_placeholder_1='northwind-private-note']",
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: " . $sql . '; [redacted]',
+      ],
+      'Drupal 12, NULL, TRUE and a number' => [
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_order.id: INSERT INTO \"acme_order\" (\"id\", \"paid\", \"note\") VALUES (:a, :b, :c); [:a=42, :b=TRUE, :c=NULL]",
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_order.id: INSERT INTO \"acme_order\" (\"id\", \"paid\", \"note\") VALUES (:a, :b, :c); [redacted]",
+      ],
+      'Drupal 12, positional placeholders' => [
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: INSERT INTO \"acme_customer\" (\"email\", \"note\") VALUES (?, ?); [0='jane.doe@northwind.example.test', 1='northwind-private-note']",
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: INSERT INTO \"acme_customer\" (\"email\", \"note\") VALUES (?, ?); [redacted]",
+      ],
+      'Drupal 12, PostgreSQL, as logged' => [
+        "Drupal\\Core\\Database\\IntegrityConstraintViolationException: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"acme_customer_pkey\"\nDETAIL:  Key (email)=(jane.doe@northwind.example.test) already exists.: " . $sql . "; [:db_insert_placeholder_0='jane.doe@northwind.example.test', :db_insert_placeholder_1='northwind-private-note'] in Drupal\\acme\\AcmeRepository->save() (line 40 of modules/custom/acme/src/AcmeRepository.php).",
+        "Drupal\\Core\\Database\\IntegrityConstraintViolationException: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"acme_customer_pkey\"\nDETAIL:  Key (email)=([redacted]) already exists.: " . $sql . '; [redacted] in Drupal\\acme\\AcmeRepository->save() (line 40 of modules/custom/acme/src/AcmeRepository.php).',
+      ],
+      'Drupal 12, as logged, a value that looks like the end of the line' => [
+        "Drupal\\Core\\Database\\DatabaseExceptionWrapper: SQLSTATE[HY000]: General error: 1 no such column: acme: " . $sql . "; [:db_insert_placeholder_0='jane.doe@northwind.example.test] in x() (line 1 of y).', :db_insert_placeholder_1='northwind-private-note'] in Drupal\\acme\\AcmeRepository->save() (line 40 of modules/custom/acme/src/AcmeRepository.php).",
+        "Drupal\\Core\\Database\\DatabaseExceptionWrapper: SQLSTATE[HY000]: General error: 1 no such column: acme: " . $sql . '; [redacted] in Drupal\\acme\\AcmeRepository->save() (line 40 of modules/custom/acme/src/AcmeRepository.php).',
+      ],
+      'Drupal 12, cut short' => [
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: " . $sql . "; [:db_insert_placeholder_0='northwind] x', :db_insert_placeholder_1='jane.doe@north",
+        "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: " . $sql . '; [redacted]',
       ],
       'Any other quoted value' => [
         "SQLSTATE[HY000]: General error: 1292 Truncated incorrect DOUBLE value: 'northwind-42'",

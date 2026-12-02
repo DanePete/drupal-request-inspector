@@ -99,7 +99,8 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
       // A logged database exception ends with its query's values: none of a
       // query on the sessions table is kept, nor of any query when query
       // values are off.
-      $text = DatabaseCollector::errorWithoutValues($recording, $text);
+      $exception = $context['exception'] ?? NULL;
+      $text = DatabaseCollector::errorWithoutValues($recording, $text, $exception instanceof \Throwable ? $exception : NULL);
       $logs['entries'][] = [
         'channel' => RequestDescriber::truncate((string) ($context['channel'] ?? ''), 64),
         'level' => $level,

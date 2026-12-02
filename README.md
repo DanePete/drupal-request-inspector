@@ -315,7 +315,8 @@ error messages), to the fields of a form or JSON request body, and to paths:
   values" keeps all query values out, failed queries' errors, exceptions and
   log lines included: there the values the database quotes (MySQL's
   "Duplicate entry", PostgreSQL's "Key (…)=(…)") and core's list of the
-  query's values are replaced, and what the error is about (its SQLSTATE,
+  query's values (print_r() on Drupal 11, "; [:name='…']" on Drupal 12) are
+  replaced, and what the error is about (its SQLSTATE,
   the constraint, table and column, and the statement) is kept. On
   PostgreSQL the values of inserts and updates (upsert queries included)
   are never recorded at all: core's driver binds them to the statement

@@ -126,8 +126,8 @@ final class ErrorCollector implements CollectorInterface {
       $previousMessage = DatabaseCollector::withoutValues($previousMessage);
     }
     else {
-      $message = DatabaseCollector::errorWithoutValues($recording, $message);
-      $previousMessage = DatabaseCollector::errorWithoutValues($recording, $previousMessage);
+      $message = DatabaseCollector::errorWithoutValues($recording, $message, $exception);
+      $previousMessage = DatabaseCollector::errorWithoutValues($recording, $previousMessage, $previous);
     }
     $recording->data['errors']['exceptions'][] = [
       'class' => get_class($exception),

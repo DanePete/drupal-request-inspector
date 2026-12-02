@@ -186,14 +186,69 @@ final class DatabaseCollector implements CollectorInterface {
    * database error (see ::scrubErrorValues()). Text without an SQLSTATE is
    * never a database error, and is returned as it is.
    */
-  public static function errorWithoutValues(Recording $recording, string $text): string {
+  public static function errorWithoutValues(Recording $recording, string $text, ?\Throwable $exception = NULL): string {
     if (!str_contains($text, 'SQLSTATE[')) {
       return $text;
     }
     if (self::namesSessionsTable($text)) {
       return self::withoutValues($text);
     }
-    return $recording->limit('record_query_arguments') ? $text : self::scrubErrorValues($text);
+    if ($recording->limit('record_query_arguments')) {
+      return $text;
+    }
+    // Where the exception says exactly how it listed the values, that list
+    // is removed as it is; the text is then scrubbed in any case.
+    $list = self::valueListOf($exception);
+    if ($list !== NULL && $list !== '') {
+      $text = str_replace($list, '; ' . RequestDescriber::REDACTED, $text);
+    }
+    return self::scrubErrorValues($text);
+  }
+
+  /**
+   * Returns the list of a query's values a database exception adds, if known.
+   *
+   * From Drupal 12, core's database exceptions carry the query and its
+   * values as an SqlExecutionInfo object, and end their message with
+   * "; [:name='value', …]" built from it. Drupal 11 has no such class: there
+   * the message ends with print_r() of the values instead, which
+   * ::scrubErrorValues() removes from the text alone.
+   *
+   * @return string|null
+   *   The list exactly as the message holds it, or NULL.
+   */
+  public static function valueListOf(?\Throwable $exception): ?string {
+    $class = 'Drupal\Core\Database\SqlExecutionInfo';
+    if ($exception === NULL || !class_exists($class)) {
+      return NULL;
+    }
+    foreach (get_object_vars($exception) as $value) {
+      if ($value instanceof $class) {
+        $placeholders = get_object_vars($value)['placeholders'] ?? NULL;
+        return is_array($placeholders) ? self::valueList($placeholders) : NULL;
+      }
+    }
+    return NULL;
+  }
+
+  /**
+   * Writes a query's values the way core's SqlExecutionInfo lists them.
+   *
+   * @param array<mixed> $placeholders
+   *   The values, keyed by placeholder.
+   */
+  public static function valueList(array $placeholders): string {
+    $items = [];
+    foreach ($placeholders as $key => $value) {
+      $items[] = $key . '=' . match (TRUE) {
+        $value === NULL => 'NULL',
+        is_bool($value) => $value ? 'TRUE' : 'FALSE',
+        is_string($value) => "'" . strtr($value, ["\n" => '\n', "\r" => '\r']) . "'",
+        is_int($value), is_float($value) => (string) $value,
+        default => get_debug_type($value),
+      };
+    }
+    return '; [' . implode(', ', $items) . ']';
   }
 
   /**
@@ -201,7 +256,8 @@ final class DatabaseCollector implements CollectorInterface {
    *
    * The SQLSTATE, the error's name, the constraint, table and column names
    * and the statement stay; values become "[redacted]":
-   * - core's exception message ends with print_r() of every value;
+   * - core's exception message ends with every value: print_r() of them on
+   *   Drupal 11, "; [:name='…', …]" on Drupal 12;
    * - MySQL and MariaDB quote a value ("Duplicate entry '…' for key
    *   'PRIMARY'", "Incorrect integer value: '…' for column 'id'");
    * - PostgreSQL repeats one in its detail ("Key (email)=(…) already
@@ -221,6 +277,21 @@ final class DatabaseCollector implements CollectorInterface {
     $start = strpos($text, 'SQLSTATE[');
     if ($start === FALSE) {
       return $text;
+    }
+    // Drupal 12 lists them as "; [:name='value', 0=12, …]" instead. Quotes
+    // in a value are not escaped, so the list cannot be read item by item:
+    // it runs from its start to the "]" that ends the message, or that comes
+    // just before the " in Class->method() (line … of …)." core's logger
+    // adds. Without either, the message was cut short and the rest goes.
+    if (preg_match('/; \[(?::\w+|\d+)=/', $text, $matches, PREG_OFFSET_CAPTURE, $start)) {
+      $from = $matches[0][1];
+      $rest = substr($text, $from);
+      if (preg_match('/\](?= in [^\]]*\(line \d+ of [^\]]*\)\.?\s*$)/', $rest, $suffix, PREG_OFFSET_CAPTURE)) {
+        $text = substr($text, 0, $from) . '; ' . $redacted . substr($rest, $suffix[0][1] + 1);
+      }
+      else {
+        $text = substr($text, 0, $from) . '; ' . $redacted;
+      }
     }
     // The driver's message runs up to the statement core appends to it.
     $end = preg_match('/: (?:SELECT|INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT|WITH|CREATE|ALTER|DROP|TRUNCATE)\b/', $text, $matches, PREG_OFFSET_CAPTURE, $start)
