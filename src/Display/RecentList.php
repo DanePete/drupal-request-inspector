@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\request_inspector\Display;
 
+use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslationInterface;
@@ -73,7 +74,9 @@ final class RecentList {
         'url' => Url::fromRoute('request_inspector.profile', ['token' => $summary['token']])->toString(),
         'time' => $this->dateFormatter->format((int) $summary['created'], 'custom', 'H:i:s'),
         'request' => $request,
-        'parent' => $summary['parent'] !== NULL ? (string) $this->t('from @path', ['@path' => Messages::ltr((string) $summary['parent'])]) : '',
+        // Plain text, like every column: the table and the live list escape
+        // it where it is shown.
+        'parent' => $summary['parent'] !== NULL ? PlainTextOutput::renderFromHtml((string) $this->t('from @path', ['@path' => Messages::ltr((string) $summary['parent'])])) : '',
         'kind' => (string) $this->messages->kind((string) $summary['kind']),
         'status' => $summary['status'] !== NULL ? (string) $summary['status'] : '—',
         'total' => number_format((float) $summary['total'], 1),

@@ -288,6 +288,65 @@ final class DatabaseCollectorTest extends KernelTestBase {
   }
 
   /**
+   * Tests that with query values off, a failed query keeps its values out.
+   *
+   * "Record query values" off promises that no value of any query is kept.
+   * A failed query's values reach a capture by three other ways: the
+   * driver's own message (MySQL and MariaDB quote the duplicate, PostgreSQL
+   * repeats it in its detail), core's exception, whose message ends with
+   * every value of the query on every driver, and the log line core writes
+   * for that exception.
+   */
+  public function testFailureWithValuesOff(): void {
+    $database = $this->container->get('database');
+    $collector = $this->container->get(DatabaseCollector::class);
+    $errors = $this->container->get(ErrorCollector::class);
+    $logs = $this->container->get(LogCollector::class);
+    $database->schema()->createTable('acme_customer', [
+      'fields' => [
+        'email' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
+        'note' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
+      ],
+      'primary key' => ['email'],
+    ]);
+    $row = ['email' => 'jane.doe@northwind.example.test', 'note' => 'northwind-private-note'];
+    $database->insert('acme_customer')->fields($row)->execute();
+
+    $recording = $this->startRecording(['record_query_arguments' => FALSE]);
+    $collector->start($recording);
+    $errors->start($recording);
+    $logs->start($recording);
+    try {
+      $database->insert('acme_customer')->fields($row)->execute();
+      $this->fail('The duplicate insert should fail.');
+    }
+    catch (IntegrityConstraintViolationException $e) {
+      $errors->recordException($recording, $e, 'request');
+      Error::logException($this->container->get('logger.factory')->get('php'), $e);
+    }
+    $errors->stop($recording);
+    $collector->stop($recording);
+
+    $export = [
+      'database' => $collector->export($recording),
+      'errors' => $errors->export($recording),
+      'logs' => $logs->export($recording),
+    ];
+    // Not vacuous: core's message lists the values on every driver.
+    $this->assertStringContainsString('northwind-private-note', $e->getMessage());
+    $this->assertCount(1, $export['database']['failures']);
+    $error = (string) $export['database']['queries'][$export['database']['failures'][0]]['error'];
+    $this->assertMatchesRegularExpression('/^\S+: SQLSTATE\[23[0-9A-Z]{3}\]/', $error);
+    $this->assertCount(1, $export['errors']['exceptions']);
+    $this->assertStringStartsWith('SQLSTATE[23', $export['errors']['exceptions'][0]['message']);
+    $this->assertCount(1, $export['logs']['entries']);
+    $everything = serialize($export);
+    foreach ($row as $value) {
+      $this->assertStringNotContainsString($value, $everything, 'Driver ' . $database->driver() . ': ' . print_r($export, TRUE));
+    }
+  }
+
+  /**
    * Tests the cap on recorded queries and switching off values and stacks.
    */
   public function testLimits(): void {

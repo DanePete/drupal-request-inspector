@@ -9,13 +9,14 @@ parameters:
   ignoreErrors:
     # new static() is the Drupal convention for create() factories.
     - identifier: new.static
-    # Drupal 12 declares KernelTestBase::$container as ?ContainerBuilder,
-    # because register() fills it in before setUp(); it is never NULL while
-    # a test method runs. Drupal 11 leaves the property untyped, so this
-    # matches only on 12.
+    # Drupal 12 declares the test base classes' $container as nullable
+    # (?ContainerBuilder in 12.0, a nullable ContainerInterface on 12.x-dev),
+    # because it is filled in before setUp(); it is never NULL while a test
+    # method runs. Drupal 11 leaves the property untyped, so this matches
+    # only on 12.
     -
       identifier: method.nonObject
-      message: '#^Cannot call method \w+\(\) on Drupal\\Core\\DependencyInjection\\ContainerBuilder\|null\.$#'
+      message: '#^Cannot call method \w+\(\) on [\w\\]+\\Container(Builder|Interface)\|null\.$#'
       path: tests/src/*
     # Symfony 8 (Drupal 12) types getListeners() as list<callable>; Symfony 7
     # (Drupal 11) as array<callable[]|callable>, where the check is needed.

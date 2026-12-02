@@ -469,10 +469,11 @@ final class ProfileView {
         $component['name'],
         $component['count'],
         self::number($component['time']),
-      ], $db['components']),
+      ], $db['components'] ?? []),
       $this->t('Queries by the module or theme that set them in motion'),
     );
-    if ($db['repeated']) {
+    // A capture cut down to fit the size limit keeps the totals only.
+    if (!empty($db['repeated'])) {
       $content['repeated'] = $this->table(
         [$this->t('Times'), $this->t('Time (ms)'), $this->t('Query'), $this->t('Called from')],
         array_map(fn (array $shape) => [
@@ -484,7 +485,7 @@ final class ProfileView {
         $this->t('The same query run many times with different values'),
       );
     }
-    if ($db['duplicates']) {
+    if (!empty($db['duplicates'])) {
       $content['duplicates'] = $this->table(
         [$this->t('Times'), $this->t('Query'), $this->t('Called from')],
         array_map(fn (array $duplicate) => [
@@ -497,7 +498,7 @@ final class ProfileView {
     }
     $duplicateHashes = array_flip($db['duplicate_hashes'] ?? []);
     $rows = [];
-    foreach (array_slice($db['queries'], 0, self::MAX_ROWS) as $query) {
+    foreach (array_slice($db['queries'] ?? [], 0, self::MAX_ROWS) as $query) {
       $flags = [];
       if ($query['slow']) {
         $flags[] = $this->t('Slow');

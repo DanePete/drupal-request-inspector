@@ -104,3 +104,31 @@ request_inspector_test.protected:
     # Open on purpose, apart from the CSRF token in the link.
     _access: 'TRUE'
     _csrf_token: 'TRUE'
+
+request_inspector_test.acme_service:
+  path: '/request-inspector-test/acme-service'
+  defaults:
+    _form: '\Drupal\request_inspector_test\Form\AcmeServiceForm'
+    _title: 'Acme service'
+  requirements:
+    # Open on purpose: the tests submit it as a developer.
+    _access: 'TRUE'
+
+request_inspector_test.acme_service_json:
+  path: '/request-inspector-test/acme-service/json'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::acmeServiceJson'
+  methods: [POST]
+  requirements:
+    # Open on purpose, apart from the CSRF header a decoupled client sends.
+    _access: 'TRUE'
+    _csrf_request_header_token: 'TRUE'
+
+request_inspector_test.parts:
+  path: '/request-inspector-test/parts'
+  defaults:
+    _controller: '\Drupal\request_inspector_test\Controller\TestController::parts'
+    _title: 'Parts'
+  requirements:
+    # Open on purpose: tests request it as anonymous, developer and API client.
+    _access: 'TRUE'

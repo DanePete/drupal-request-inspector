@@ -181,7 +181,8 @@ A browser activation is a flag in the developer's own session, holding their
 user ID, an expiry time and an epoch. A token for API clients carries the same
 three, signed with an HMAC keyed on the site's private key and hash salt.
 Raising the epoch (the "turn off for everyone" form, or Drush) switches off
-every activation at once.
+every activation at once. Installing the module starts from a random epoch, so
+activations made before it was uninstalled never work again.
 
 An activation is only a claim. Just after authentication, the profiler checks
 that the logged-in account is the one named and still has the permission;
@@ -266,7 +267,7 @@ is reported, then undone.
 
 The rule, applied to request and response headers, to query parameters (of
 the request, of the page it came from, of outbound calls and of URLs in
-error messages), and to paths:
+error messages), to the fields of a form or JSON request body, and to paths:
 
 - **By name.** A header or query parameter whose name contains `token`,
   `secret`, `passw`, `signature`, `session`, `cookie`, `authorization`,
@@ -290,8 +291,12 @@ error messages), and to paths:
   also replaced anywhere else in the capture before it is stored or handed to
   `ProfileCollectedEvent` subscribers: in query values (core's route cache ID
   holds the path and, until Drupal 12, the whole query string; path alias
-  lookups hold the raw path, escaped for `LIKE`, so each value is also looked
-  for in that form), log lines, errors and outbound URLs. SQL statements keep
+  lookups hold the raw path, escaped for `LIKE`, and core's route lookup
+  holds it in lower case, so each value is also looked for in those forms),
+  log lines, errors and outbound URLs. A body field is never stored itself,
+  but the page that receives it may write it to the database, as a settings
+  form does with a remote service's key: secret fields are looked for there
+  too (form bodies, and JSON bodies up to 1 MB). SQL statements keep
   their identifiers and keywords; only their string literals are scrubbed.
   Cookie and query values that are plain words (letters only, under twelve
   characters, such as `created`) are not looked for elsewhere, since they
@@ -302,7 +307,8 @@ error messages), and to paths:
   exception and in the log line (MySQL, MariaDB and PostgreSQL quote values in
   their errors, and core's database exceptions list every value of the
   query); anything that looks like a password hash. Turning off "Record query
-  values" keeps all query values out. On PostgreSQL the values of inserts and
+  values" keeps all query values out, failed queries' errors, exceptions and
+  log lines included. On PostgreSQL the values of inserts and
   updates (upsert queries included) are never recorded at all: core's driver
   binds them to the statement itself, so core's query events do not carry
   them.

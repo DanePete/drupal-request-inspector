@@ -75,6 +75,16 @@ final class RequestDescriber {
   public const int MIN_SECRET_LENGTH = 6;
 
   /**
+   * The largest JSON request body read for secret fields, in bytes.
+   */
+  private const int MAX_JSON_BODY = 1048576;
+
+  /**
+   * The most request body fields read for secrets.
+   */
+  private const int MAX_BODY_FIELDS = 2000;
+
+  /**
    * Headers PHP and Symfony derive from Authorization; never stored at all.
    *
    * Symfony's ServerBag decodes a Basic Authorization header into
@@ -314,8 +324,10 @@ final class RequestDescriber {
    * Basic authentication, and cookie values. They also turn up where no
    * redaction by name can reach them: core's route cache ID holds the whole
    * query string, path alias lookups hold the raw path, and a key may be
-   * looked up in the database by its value. Each is returned as it was sent
-   * and URL-encoded, only if at least MIN_SECRET_LENGTH long.
+   * looked up in the database by its value. Fields of the request body are
+   * included by the same rules as query parameters, since the page that
+   * receives them may write them to the database. Each is returned as it was
+   * sent and URL-encoded, only if at least MIN_SECRET_LENGTH long.
    *
    * @return list<string>
    *   The secrets, longest first.
@@ -369,6 +381,21 @@ final class RequestDescriber {
         }
       }
     }
+    // Values sent in the body under a secret name: a form's password field,
+    // or a remote service's key on a settings form or from a decoupled front
+    // end. The body itself is never stored, but the page that receives them
+    // may write them to the database.
+    foreach (self::bodyFields($request) as [$names, $value]) {
+      foreach ($names as $name) {
+        if (preg_match(self::SENSITIVE_NAME, $name)) {
+          $add($value, FALSE);
+          continue 2;
+        }
+      }
+      if (preg_match(self::SENSITIVE_QUERY_VALUE, $value)) {
+        $add($value, FALSE);
+      }
+    }
     foreach ($request->cookies->all() as $value) {
       if (is_string($value)) {
         $add($value, FALSE);
@@ -396,6 +423,60 @@ final class RequestDescriber {
     $list = array_map('strval', array_keys($secrets));
     usort($list, static fn (string $a, string $b) => strlen($b) <=> strlen($a));
     return $list;
+  }
+
+  /**
+   * Returns the text fields of a request body, with the names leading to each.
+   *
+   * A form body as PHP parsed it, or a JSON body (up to MAX_JSON_BODY bytes)
+   * decoded. Each field comes with every name on its way ("pass", "pass1"
+   * for pass[pass1]), so a field is secret if any of them is. At most
+   * MAX_BODY_FIELDS fields are looked at.
+   *
+   * @return list<array{0: list<string>, 1: string}>
+   *   The names and the value of each field.
+   */
+  private static function bodyFields(Request $request): array {
+    $data = $request->request->all();
+    if ($data === []) {
+      $type = strtolower(trim((string) strtok((string) $request->headers->get('Content-Type', ''), ';')));
+      $length = $request->headers->get('Content-Length');
+      if (!preg_match('#^application/(?:[a-z0-9.+-]*\+)?json$#', $type) || !is_numeric($length) || (int) $length > self::MAX_JSON_BODY) {
+        return [];
+      }
+      $data = json_decode((string) $request->getContent(), TRUE, 64);
+      if (!is_array($data)) {
+        return [];
+      }
+    }
+    $fields = [];
+    self::collectFields($data, [], $fields);
+    return $fields;
+  }
+
+  /**
+   * Adds the text fields of nested body data to a list, with their names.
+   *
+   * @param array<mixed> $values
+   *   The fields at this level.
+   * @param list<string> $names
+   *   The names leading to them.
+   * @param list<array{0: list<string>, 1: string}> $fields
+   *   The fields found so far, added to.
+   */
+  private static function collectFields(array $values, array $names, array &$fields): void {
+    foreach ($values as $name => $value) {
+      if (count($fields) >= self::MAX_BODY_FIELDS) {
+        return;
+      }
+      $path = is_string($name) ? [...$names, $name] : $names;
+      if (is_array($value)) {
+        self::collectFields($value, $path, $fields);
+      }
+      elseif (is_string($value) || is_int($value) || is_float($value)) {
+        $fields[] = [$path, (string) $value];
+      }
+    }
   }
 
   /**

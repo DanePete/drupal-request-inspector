@@ -4,14 +4,26 @@
  * @file
  * Install and uninstall functions for the Request Inspector module.
  *
- * Kept procedural because hook_uninstall() cannot be implemented in a hook
- * class.
+ * Kept procedural because hook_install() and hook_uninstall() cannot be
+ * implemented in a hook class.
  */
 
 declare(strict_types=1);
 
 use Drupal\request_inspector\Activation\ActivationManager;
 use Drupal\request_inspector\Profile\ProfileStorage;
+
+/**
+ * Implements hook_install().
+ */
+function request_inspector_install(bool $is_syncing): void {
+  // Session flags outlive the module (they are kept in each developer's
+  // session) and tokens are signed with the site's own keys, and both name
+  // the epoch they were made in. Uninstalling removes the epoch, so a new
+  // install starts from a random one: activations made before, revoked or
+  // not, never work again.
+  \Drupal::state()->set(ActivationManager::EPOCH_STATE_KEY, random_int(1, 2147483647));
+}
 
 /**
  * Implements hook_uninstall().

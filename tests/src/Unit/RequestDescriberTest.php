@@ -330,6 +330,39 @@ final class RequestDescriberTest extends UnitTestCase {
   }
 
   /**
+   * Tests that secret fields of a form or JSON body are found too.
+   *
+   * The body is never stored, but the page that receives it may write a
+   * field to the database: a settings form keeping a remote service's key.
+   */
+  public function testBodyFields(): void {
+    $form = Request::create('/acme/settings', 'POST', [
+      'account' => 'northwind-trading',
+      'pass' => ['pass1' => 'NorthwindPass1', 'pass2' => 'NorthwindPass1'],
+      'acme' => ['client_secret' => 'northwind-client-secret'],
+      'sort_key' => 'created',
+      'note' => 'Bearer acmeBearer0123',
+    ]);
+    $secrets = RequestDescriber::secretsIn($form);
+    foreach (['NorthwindPass1', 'northwind-client-secret', 'Bearer acmeBearer0123'] as $secret) {
+      $this->assertContains($secret, $secrets);
+    }
+    $this->assertNotContains('northwind-trading', $secrets);
+    $this->assertNotContains('created', $secrets, 'A word is not looked for elsewhere.');
+
+    $body = (string) json_encode(['data' => ['attributes' => ['label' => 'Acme', 'api_key' => 'northwind-json-key']]]);
+    $json = Request::create('/jsonapi/acme', 'PATCH', [], [], [], [
+      'CONTENT_TYPE' => 'application/vnd.api+json',
+      'HTTP_CONTENT_LENGTH' => (string) strlen($body),
+    ], $body);
+    $this->assertContains('northwind-json-key', RequestDescriber::secretsIn($json));
+    // A body too large to read for this, or one that is not JSON, is left
+    // alone.
+    $text = Request::create('/acme', 'POST', [], [], [], ['CONTENT_TYPE' => 'text/plain'], $body);
+    $this->assertNotContains('northwind-json-key', RequestDescriber::secretsIn($text));
+  }
+
+  /**
    * Tests the path given to the anonymous check, as it is stored.
    */
   public function testRedactPathAndQuery(): void {

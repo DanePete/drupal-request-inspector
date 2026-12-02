@@ -10,8 +10,10 @@ use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Security\TrustedCallbackInterface;
 use Drupal\Core\Url;
+use Drupal\request_inspector_test\Form\AcmeServiceForm;
 use GuzzleHttp\ClientInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -187,6 +189,30 @@ final class TestController extends ControllerBase implements TrustedCallbackInte
   }
 
   /**
+   * A page of many cached parts, for captures that reach the size limit.
+   *
+   * The parts share one cache tag: tests send every tag of a page in a
+   * response header, and a web server refuses a header that is too long.
+   *
+   * @return array<string, mixed>
+   *   A render array.
+   */
+  public function parts(Request $request): array {
+    $build = [];
+    $count = min(1000, max(1, (int) $request->query->get('n', 1000)));
+    for ($i = 0; $i < $count; $i++) {
+      $build['part' . $i] = [
+        '#cache' => [
+          'keys' => ['request_inspector_test', 'part', (string) $i],
+          'tags' => ['acme_catalogue'],
+        ],
+        '#markup' => 'Acme part ' . $i,
+      ];
+    }
+    return $build;
+  }
+
+  /**
    * A page with a link to a CSRF-protected route.
    *
    * @return array<string, mixed>
@@ -222,6 +248,16 @@ final class TestController extends ControllerBase implements TrustedCallbackInte
    */
   public function publicResponse(): Response {
     return new Response('Acme public price list');
+  }
+
+  /**
+   * Keeps a remote service's settings sent as JSON, as a decoupled form does.
+   */
+  public function acmeServiceJson(Request $request): JsonResponse {
+    $data = json_decode((string) $request->getContent(), TRUE);
+    $settings = is_array($data['settings'] ?? NULL) ? $data['settings'] : [];
+    $this->state()->set(AcmeServiceForm::STATE_KEY, $settings);
+    return new JsonResponse(['saved' => TRUE]);
   }
 
   /**

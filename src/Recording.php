@@ -93,11 +93,19 @@ final class Recording {
    * every request for its path alias lookup (Connection::escapeLike()), so a
    * one-time login hash with an underscore reaches the recorded query value
    * as "abc\_def". Core's hashes are base64url, so about half have one.
+   *
+   * And in lower case: core's route lookup lowercases the path and asks the
+   * router table for every outline of it with literal parts, so a one-time
+   * login hash or a cron key in the path reaches a recorded query value as
+   * "/user/reset/2/%/abc-def".
    */
   public function addSecret(string $value): void {
-    if (strlen($value) >= RequestDescriber::MIN_SECRET_LENGTH) {
-      $this->secrets[$value] = TRUE;
-      $this->secrets[addcslashes($value, '\\%_')] = TRUE;
+    if (strlen($value) < RequestDescriber::MIN_SECRET_LENGTH) {
+      return;
+    }
+    foreach ([$value, mb_strtolower($value)] as $form) {
+      $this->secrets[$form] = TRUE;
+      $this->secrets[addcslashes($form, '\\%_')] = TRUE;
     }
   }
 

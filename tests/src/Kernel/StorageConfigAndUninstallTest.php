@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\request_inspector\Kernel;
 
+use Drupal\Core\Session\UserSession;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\request_inspector\Activation\ActivationManager;
 use Drupal\request_inspector\Profile\ProfileStorage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 
 /**
  * Tests storage, configuration and what uninstalling leaves behind.
@@ -160,6 +163,36 @@ final class StorageConfigAndUninstallTest extends KernelTestBase {
     $this->assertSame([], $this->container->get('keyvalue')->get(ProfileStorage::USERS)->getAll());
     $this->assertNull($this->container->get('state')->get(ActivationManager::EPOCH_STATE_KEY));
     $this->assertTrue($this->config('request_inspector.settings')->isNew());
+  }
+
+  /**
+   * Tests that installing again does not bring old activations back.
+   *
+   * A developer's session flag outlives the module (it is in the session,
+   * not in the module's storage), and an API token is signed with the site's
+   * own keys. Both name the epoch they were made in. Turned off for
+   * everyone, then uninstalled and installed again within the hour, neither
+   * may work again.
+   */
+  public function testReinstallKeepsOldActivationsOff(): void {
+    $this->installSchema('user', ['users_data']);
+    $manager = $this->container->get(ActivationManager::class);
+    $developer = new UserSession(['uid' => 7, 'roles' => ['authenticated']]);
+    $session = new Session(new MockArraySessionStorage());
+    $manager->enable($session, $developer);
+    $token = $manager->issueToken($developer);
+    $this->assertNotNull($manager->fromSession($session));
+    $this->assertNotNull($manager->verifyToken($token));
+
+    $manager->revokeAll();
+    $this->assertNull($manager->fromSession($session));
+    $installer = $this->container->get('module_installer');
+    $installer->uninstall(['request_inspector']);
+    $installer->install(['request_inspector']);
+
+    $manager = \Drupal::service(ActivationManager::class);
+    $this->assertNull($manager->fromSession($session), 'A session flag revoked before uninstalling works again.');
+    $this->assertNull($manager->verifyToken($token), 'A token revoked before uninstalling works again.');
   }
 
 }

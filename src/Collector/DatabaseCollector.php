@@ -156,7 +156,8 @@ final class DatabaseCollector implements CollectorInterface {
     if ($recording === NULL || !isset($recording->data['database'])) {
       return;
     }
-    $message = $this->touchesSessions($event->queryString, $event->key, $event->target)
+    // With query values off, no value is kept in any form, errors included.
+    $message = $this->touchesSessions($event->queryString, $event->key, $event->target) || !$recording->limit('record_query_arguments')
       ? self::withoutValues($event->exceptionMessage)
       : RequestDescriber::truncate($event->exceptionMessage, 1024);
     $this->record($recording, $event->queryString, $event->args, $event->key, $event->target, $event->caller, $event->startTime, $event->time - $event->startTime, $event->exceptionClass . ': ' . $message);
@@ -173,6 +174,18 @@ final class DatabaseCollector implements CollectorInterface {
    */
   public static function withoutValues(string $message): string {
     return (preg_match('/^.*?SQLSTATE\[[0-9A-Z]{5}\]: [^:\n]*/s', $message, $matches) ? $matches[0] . ': ' : '') . RequestDescriber::REDACTED;
+  }
+
+  /**
+   * Returns whether a database error, as text, must be kept without values.
+   *
+   * Always when it is about the sessions table, and for any table when the
+   * recording keeps no query values. Text without an SQLSTATE is never a
+   * database error, and is kept as it is.
+   */
+  public static function keepsNoValues(Recording $recording, string $text): bool {
+    return str_contains($text, 'SQLSTATE[')
+      && (!$recording->limit('record_query_arguments') || self::namesSessionsTable($text));
   }
 
   /**

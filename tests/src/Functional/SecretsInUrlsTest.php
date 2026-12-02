@@ -96,8 +96,12 @@ final class SecretsInUrlsTest extends BrowserTestBase {
     }
     // Each as it was sent, and as a LIKE pattern holds it: core escapes the
     // raw path for its alias lookup, and base64url hashes can have "_".
+    // And in lower case: core's route lookup lowercases the path and asks the
+    // router table for every outline of it with literal parts, so a path's
+    // secret reaches a recorded query value lowercased.
     foreach ($secrets as $what => $secret) {
       $secrets["$what, escaped for LIKE"] = addcslashes($secret, '\\%_');
+      $secrets["$what, in lower case"] = mb_strtolower($secret);
     }
     $secrets = array_unique($secrets);
     $everything = serialize($captures);

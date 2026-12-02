@@ -336,6 +336,65 @@ final class ProfileBuilder {
   }
 
   /**
+   * Adds the anonymous check's result to a profile, within the size limit.
+   *
+   * The check's own capture was cut to the limit, and so was the profile it
+   * is added to; together they could take up to twice the limit. The check
+   * gives up detail first (the details of its cache section, then all but
+   * the first few parts each finding names, then the findings), keeping its
+   * verdicts; if that is not enough, the profile gives up detail as when it
+   * was built.
+   *
+   * @param array<string, mixed> $profile
+   *   The profile, with its summary.
+   * @param array<string, mixed> $probe
+   *   What is kept of the check.
+   * @param int $maxSize
+   *   The most bytes the serialized profile may take.
+   *
+   * @return array<string, mixed>
+   *   The profile, with the check under "probe".
+   */
+  public static function addProbe(array $profile, array $probe, int $maxSize): array {
+    $steps = [
+      static fn (array $probe): array => $probe,
+      static function (array $probe): array {
+        $probe['sections']['cache'] = ['explanation' => $probe['sections']['cache']['explanation'] ?? []];
+        $probe['truncated'] = ['details'];
+        return $probe;
+      },
+      static function (array $probe): array {
+        foreach ($probe['sections']['cache']['explanation']['findings'] ?? [] as $i => $finding) {
+          $items = $finding['items'] ?? [];
+          if (count($items) > 10) {
+            $probe['sections']['cache']['explanation']['findings'][$i]['items'] = array_slice($items, 0, 10);
+            $probe['sections']['cache']['explanation']['findings'][$i]['items_total'] = count($items);
+          }
+        }
+        return $probe;
+      },
+      static function (array $probe): array {
+        $probe['sections']['cache']['explanation']['findings'] = [];
+        return $probe;
+      },
+    ];
+    foreach ($steps as $step) {
+      $probe = $step($probe);
+      $profile['probe'] = $probe;
+      if (strlen(serialize($profile)) <= $maxSize) {
+        return $profile;
+      }
+    }
+    $summary = $profile['summary'] ?? [];
+    unset($profile['summary'], $profile['probe']);
+    $profile = self::enforceSize($profile, $maxSize - strlen(serialize(['summary' => $summary, 'probe' => $probe])));
+    $profile['truncated'] = array_values(array_unique($profile['truncated'] ?? []));
+    $profile['summary'] = $summary;
+    $profile['probe'] = $probe;
+    return $profile;
+  }
+
+  /**
    * Returns the small summary listed on the captured requests page.
    *
    * @param array<string, mixed> $profile

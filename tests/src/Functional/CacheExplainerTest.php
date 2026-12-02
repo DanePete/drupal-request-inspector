@@ -162,6 +162,49 @@ final class CacheExplainerTest extends BrowserTestBase {
   }
 
   /**
+   * Tests a capture cut to the size limit, and the anonymous check on it.
+   *
+   * The capture can still be read. The check's own capture is cut to the
+   * limit, and so is the capture it is added to; together they must still
+   * fit.
+   */
+  public function testAnonymousCheckKeepsSizeLimit(): void {
+    $this->config('request_inspector.settings')->set('max_profile_kb', 64)->save();
+    $this->drupalGet('/request-inspector-test/parts');
+    $token = $this->lastToken();
+    $before = $this->waitForProfile($token, $this->uid);
+    $this->assertContains('details', $before['truncated'], 'The page is big enough to be cut down to its totals.');
+
+    // A capture cut down to its totals can still be read.
+    $this->drupalGet('/admin/reports/request-inspector/' . $token);
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->pageTextContains('This request was too big to store in full');
+    $this->submitForm([], 'Check as an anonymous visitor');
+    $this->assertSession()->pageTextContains('For an anonymous visitor');
+    $profile = $this->profiles()->loadOwn($token, $this->uid);
+    $this->assertIsArray($profile);
+    $this->assertArrayHasKey('probe', $profile);
+    $this->assertNotEmpty($profile['probe']['sections']['cache']['explanation']['verdicts'] ?? NULL, 'The verdicts for an anonymous visitor are kept.');
+    $this->assertLessThanOrEqual(64 * 1024, strlen(serialize($profile)));
+
+    // A capture cut only a little, close to the limit, with the check of a
+    // page whose own capture is not cut at all added to it.
+    $this->drupalGet('/request-inspector-test/noisy');
+    $token = $this->lastToken();
+    $before = $this->waitForProfile($token, $this->uid);
+    $this->assertNotContains('details', $before['truncated']);
+    $this->drupalGet('/admin/reports/request-inspector/' . $token);
+    // Small enough for its own capture to be kept whole, big enough to
+    // overflow the one it is added to.
+    $this->submitForm(['path' => '/request-inspector-test/parts?n=20'], 'Check as an anonymous visitor');
+    $this->assertSession()->pageTextContains('For an anonymous visitor');
+    $profile = $this->profiles()->loadOwn($token, $this->uid);
+    $this->assertIsArray($profile);
+    $this->assertNotEmpty($profile['probe']['sections']['cache']['explanation']['verdicts'] ?? NULL);
+    $this->assertLessThanOrEqual(64 * 1024, strlen(serialize($profile)));
+  }
+
+  /**
    * Tests the anonymous check on a page that adds a message.
    */
   public function testAnonymousCheck(): void {

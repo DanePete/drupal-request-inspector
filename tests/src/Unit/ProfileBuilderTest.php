@@ -195,6 +195,49 @@ final class ProfileBuilderTest extends UnitTestCase {
   }
 
   /**
+   * Tests adding the anonymous check to a capture already cut to the limit.
+   *
+   * Each was cut to the limit on its own; together they must still fit.
+   */
+  public function testSizeCapWithAnonymousCheck(): void {
+    $queries = array_map(static fn (int $i) => [
+      'index' => $i,
+      'sql' => 'SELECT * FROM {acme_order} WHERE id = :id',
+      'args' => [':id' => str_repeat('x', 150)],
+      'ms' => 1,
+      'stack' => [],
+    ], range(0, 299));
+    $profile = (new ProfileBuilder(new EventDispatcher()))->build(self::recording(65536), [
+      'database' => ['count' => 300, 'queries' => $queries],
+      'cache' => ['explanation' => ['verdicts' => []]],
+    ]);
+    $this->assertLessThanOrEqual(65536, strlen(serialize($profile)));
+    $nodes = array_fill(0, 200, ['keys' => ['acme', 'part'], 'own' => ['tags' => array_fill(0, 20, 'acme_catalogue')]]);
+    $probe = [
+      'probe_path' => '/acme',
+      'sections' => [
+        'cache' => [
+          'nodes' => $nodes,
+          'explanation' => ['verdicts' => ['dpc' => ['status' => 'stored', 'code' => 'dpc.stored']], 'findings' => []],
+        ],
+      ],
+    ];
+
+    // Room for all of it: kept whole.
+    $roomy = ProfileBuilder::addProbe($profile, $probe, 8388608);
+    $this->assertSame($probe, $roomy['probe']);
+    // Not enough room: the check keeps its verdicts, the limit holds, and
+    // the capture and its summary are as they were where they fit.
+    foreach ([65536, 40000, 4000] as $cap) {
+      $tight = ProfileBuilder::addProbe($profile, $probe, $cap);
+      $this->assertLessThanOrEqual($cap, strlen(serialize($tight)), "A $cap-byte limit holds.");
+      $this->assertSame('stored', $tight['probe']['sections']['cache']['explanation']['verdicts']['dpc']['status']);
+      $this->assertSame($profile['summary'], $tight['summary']);
+      $this->assertSame(array_values(array_unique($tight['truncated'])), $tight['truncated']);
+    }
+  }
+
+  /**
    * Tests a capture whose cacheability explanation alone is over the cap.
    *
    * A finding can name up to 1,500 parts of the page.

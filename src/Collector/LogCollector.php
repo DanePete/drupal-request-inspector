@@ -97,8 +97,9 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
       }
       $text = $this->format((string) $message, $context);
       // A logged database exception ends with its query's values: none of a
-      // query on the sessions table is kept.
-      if (DatabaseCollector::namesSessionsTable($text)) {
+      // query on the sessions table is kept, nor of any query when query
+      // values are off.
+      if (DatabaseCollector::keepsNoValues($recording, $text)) {
         $text = DatabaseCollector::withoutValues($text);
       }
       $logs['entries'][] = [

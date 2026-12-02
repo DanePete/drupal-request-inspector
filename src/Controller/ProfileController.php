@@ -15,6 +15,7 @@ use Drupal\request_inspector\Display\ProfileView;
 use Drupal\request_inspector\Display\RecentList;
 use Drupal\request_inspector\Form\ProbeForm;
 use Drupal\request_inspector\Form\ToggleForm;
+use Drupal\request_inspector\Profile\ProfileBuilder;
 use Drupal\request_inspector\Profile\ProfileStorage;
 use Drupal\request_inspector\Profile\RequestDescriber;
 use Psr\Log\LoggerInterface;
@@ -186,7 +187,7 @@ final class ProfileController extends ControllerBase {
     // what is stored and shown again is redacted by the same rules as any
     // URL. The probe's own capture was already scrubbed of its secrets.
     $shownPath = RequestDescriber::redactPathAndQuery($path);
-    $profile['probe'] = [
+    $probe = [
       'probe_path' => $shownPath,
       'created' => $result['created'],
       'response' => ['status' => $result['response']['status'] ?? NULL],
@@ -201,6 +202,7 @@ final class ProfileController extends ControllerBase {
       'notes' => $result['notes'],
     ];
     $profile['probe_path'] = $shownPath;
+    $profile = ProfileBuilder::addProbe($profile, $probe, 1024 * (int) $this->config('request_inspector.settings')->get('max_profile_kb'));
     $this->storage->replace($profile);
     return new RedirectResponse($back());
   }
