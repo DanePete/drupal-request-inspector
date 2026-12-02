@@ -69,8 +69,9 @@ It is built to be safe on a live site:
   `request-inspector:*` commands.
 
 The test suite was run locally on Drupal 11.4 with SQLite and MariaDB, and on
-Drupal 12.0.0-beta2 with SQLite. drupal.org CI runs it on MariaDB, PostgreSQL
-and SQLite, on the previous minor release of Drupal 11 and on Drupal 12.
+Drupal 12.0.0-beta2 with SQLite; its kernel tests also on PostgreSQL 16.
+drupal.org CI runs it on MariaDB, PostgreSQL and SQLite, on the previous minor
+release of Drupal 11 and on Drupal 12.
 
 ## Installation
 
@@ -235,6 +236,17 @@ are built from. `CacheabilityExplainer` then works out the verdicts and
 findings from these plain arrays; it is pure logic and unit tested. The text is
 produced when a capture is displayed, so it is in the reader's language.
 
+A 403 or 404 raised while routing never reaches Dynamic Page Cache's request
+listener, so Dynamic Page Cache never stores that URL; the error page is built
+by a sub-request, which it judges and stores on its own. Drupal 11.4 and later
+say so in the header (`UNCACHEABLE (404, sub-request: MISS)`). Drupal 11.3
+judges the response before it checks that, so its header for the same page is
+the error page's own verdict (`MISS`, `HIT`), or `UNCACHEABLE (poor
+cacheability)` when the exception made the page uncacheable, as routing's 404
+does. The inspector records the same two facts 11.4 uses (whether the request
+reached that listener, and the header the response already carried) and gives
+the 11.4 explanation on both, with the header 11.3 sent beside it.
+
 The anonymous check runs on a route of its own, reached with a CSRF token
 from the form on the capture page. Core creates the renderer before any
 controller runs, so for that route only, the middleware puts the render
@@ -277,16 +289,23 @@ error messages), and to paths:
   session ID and its hash, and cookie values, if six characters or longer, is
   also replaced anywhere else in the capture before it is stored or handed to
   `ProfileCollectedEvent` subscribers: in query values (core's route cache ID
-  holds the whole query string, and path alias lookups hold the raw path), log
-  lines, errors and outbound URLs. SQL statements keep their identifiers and
-  keywords; only their string literals are scrubbed. Cookie and query values
-  that are plain words (letters only, under twelve characters, such as
-  `created`) are not looked for elsewhere, since they would match unrelated
-  text; they are still redacted where they were sent.
+  holds the path and, until Drupal 12, the whole query string; path alias
+  lookups hold the raw path, escaped for `LIKE`, so each value is also looked
+  for in that form), log lines, errors and outbound URLs. SQL statements keep
+  their identifiers and keywords; only their string literals are scrubbed.
+  Cookie and query values that are plain words (letters only, under twelve
+  characters, such as `created`) are not looked for elsewhere, since they
+  would match unrelated text; they are still redacted where they were sent.
 - **The anonymous check's path** is stored and shown again by the same rules.
-- **Database values:** every value of a query on the sessions table, and
-  anything that looks like a password hash. Turning off "Record query values"
-  keeps all query values out.
+- **Database values:** every value of a query on the sessions table, and,
+  when such a query fails, everything after the SQLSTATE in its error, in the
+  exception and in the log line (MySQL, MariaDB and PostgreSQL quote values in
+  their errors, and core's database exceptions list every value of the
+  query); anything that looks like a password hash. Turning off "Record query
+  values" keeps all query values out. On PostgreSQL the values of inserts and
+  updates (upsert queries included) are never recorded at all: core's driver
+  binds them to the statement itself, so core's query events do not carry
+  them.
 
 Secrets in other shapes, such as a custom header or parameter with an
 ordinary name, a token shorter than six characters, or a secret in the path of
@@ -392,12 +411,13 @@ core's module handler for every request, which is a cost everyone would pay.
 
 **Which databases, hosts and themes does it work with?** It issues no SQL of
 its own and keeps captures in core's key-value store, so it should work on any
-database Drupal supports. Its tests were run locally on SQLite and MariaDB;
-drupal.org CI also runs them on PostgreSQL. It writes no files, so read-only
-file systems are fine. It renders nothing into the site's own pages, and its
-admin pages use core's form, table and details elements, so they follow the
-admin theme. Times follow each user's time zone, and right-to-left languages
-are supported. On a multisite installation each site keeps its own captures.
+database Drupal supports. Its tests were run locally on SQLite and MariaDB,
+and its kernel tests on PostgreSQL; drupal.org CI runs them all on PostgreSQL
+too. It writes no files, so read-only file systems are fine. It renders
+nothing into the site's own pages, and its admin pages use core's form, table
+and details elements, so they follow the admin theme. Times follow each
+user's time zone, and right-to-left languages are supported. On a multisite
+installation each site keeps its own captures.
 
 **Does it work behind a CDN or Varnish?** Yes. Activation lives in the session
 or a request header, never in a cookie of its own that a CDN might strip, and

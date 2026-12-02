@@ -134,7 +134,20 @@ final class CaptureSectionsTest extends BrowserTestBase {
     $profile = $this->waitForProfile($this->lastToken(), (int) $developer->id());
     $this->assertSame(404, $profile['response']['status']);
     $this->assertSame(404, $profile['sections']['errors']['exceptions'][0]['status']);
-    $this->assertSame('dpc.subrequest', $profile['sections']['cache']['explanation']['verdicts']['dpc']['code']);
+    // Routing raised the 404 before Dynamic Page Cache saw the request, so
+    // this URL is never stored; the error page is a sub-request of its own.
+    // Drupal 11.4 and later say so in the header; 11.3 sends "UNCACHEABLE
+    // (poor cacheability)", and the explanation is the same on both.
+    $cache = $profile['sections']['cache'];
+    $message = sprintf('Drupal %s, X-Drupal-Dynamic-Cache: %s, recorded: %s', \Drupal::VERSION, $cache['dpc']['header'] ?? '(none)', json_encode([
+      'request_reached' => $cache['dpc']['request_reached'] ?? NULL,
+      'header_before' => $cache['dpc']['header_before'] ?? NULL,
+      'findings' => array_column($cache['explanation']['findings'], 'code'),
+    ]));
+    $verdict = $cache['explanation']['verdicts']['dpc'];
+    $this->assertSame(['dpc.subrequest', ['@status' => '404']], [$verdict['code'], $verdict['args']], $message);
+    $this->assertFalse($cache['dpc']['request_reached'], $message);
+    $this->assertNotContains('cache.dpc_not_stored', array_column($profile['highlights'], 'code'), $message);
   }
 
   /**

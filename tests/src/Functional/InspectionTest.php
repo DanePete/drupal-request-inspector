@@ -83,6 +83,10 @@ final class InspectionTest extends BrowserTestBase {
     $this->drupalGet('/request-inspector-test/cacheable');
     $second = $this->waitForProfile($this->lastToken(), (int) $developer->id());
     $this->assertSame('hit', $second['sections']['cache']['explanation']['verdicts']['dpc']['status']);
+    // Both reached Dynamic Page Cache's request listener, the hit included,
+    // which ends the request event there.
+    $this->assertTrue($profile['sections']['cache']['dpc']['request_reached']);
+    $this->assertTrue($second['sections']['cache']['dpc']['request_reached']);
 
     $this->drupalGet('/admin/reports/request-inspector');
     $this->assertSession()->linkExists('GET /request-inspector-test/cacheable');

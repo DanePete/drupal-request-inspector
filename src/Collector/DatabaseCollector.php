@@ -156,8 +156,50 @@ final class DatabaseCollector implements CollectorInterface {
     if ($recording === NULL || !isset($recording->data['database'])) {
       return;
     }
-    $error = $event->exceptionClass . ': ' . RequestDescriber::truncate($event->exceptionMessage, 1024);
-    $this->record($recording, $event->queryString, $event->args, $event->key, $event->target, $event->caller, $event->startTime, $event->time - $event->startTime, $error);
+    $message = $this->touchesSessions($event->queryString, $event->key, $event->target)
+      ? self::withoutValues($event->exceptionMessage)
+      : RequestDescriber::truncate($event->exceptionMessage, 1024);
+    $this->record($recording, $event->queryString, $event->args, $event->key, $event->target, $event->caller, $event->startTime, $event->time - $event->startTime, $event->exceptionClass . ': ' . $message);
+  }
+
+  /**
+   * Keeps a database error message up to its SQLSTATE and the state's name.
+   *
+   * The rest can quote the values of the query: MySQL and MariaDB name the
+   * duplicate in "Duplicate entry '…' for key", PostgreSQL repeats it in
+   * "DETAIL: Key (sid)=(…) already exists", both can quote a value that does
+   * not fit its column, and core's own database exceptions end with every
+   * value of the query.
+   */
+  public static function withoutValues(string $message): string {
+    return (preg_match('/^.*?SQLSTATE\[[0-9A-Z]{5}\]: [^:\n]*/s', $message, $matches) ? $matches[0] . ': ' : '') . RequestDescriber::REDACTED;
+  }
+
+  /**
+   * Returns whether a database error, as text, is about the sessions table.
+   *
+   * For exceptions and log lines, which carry no connection: the table is
+   * looked for under every connection's prefix, and without one (SQLite and
+   * schema prefixes put the plain name in the SQL), without opening a
+   * connection. Text without an SQLSTATE is never a database error.
+   */
+  public static function namesSessionsTable(string $text): bool {
+    if (!str_contains($text, 'SQLSTATE[') || stripos($text, 'sessions') === FALSE) {
+      return FALSE;
+    }
+    $names = ['sessions' => TRUE];
+    $info = Database::getAllConnectionInfo();
+    array_walk_recursive($info, static function (mixed $value, int|string $key) use (&$names): void {
+      if ($key === 'prefix' && is_string($value) && $value !== '') {
+        $names[substr(strrchr('.' . $value . 'sessions', '.') ?: '.sessions', 1)] = TRUE;
+      }
+    });
+    foreach (array_keys($names) as $name) {
+      if (preg_match('/(?<![A-Za-z0-9_$])' . preg_quote((string) $name, '/') . '(?![A-Za-z0-9_$])/i', $text)) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
   /**
@@ -274,12 +316,28 @@ final class DatabaseCollector implements CollectorInterface {
   }
 
   /**
+   * Returns whether a query names the sessions table.
+   *
+   * @param string $sql
+   *   The query, as the statement event carries it.
+   * @param string $key
+   *   The connection key.
+   * @param string $target
+   *   The connection target.
+   */
+  private function touchesSessions(string $sql, string $key, string $target): bool {
+    return (bool) preg_match($this->sessionTablePattern($key, $target), $sql);
+  }
+
+  /**
    * Returns a pattern matching the sessions table in a connection's SQL.
    *
    * Statement events carry the SQL after table prefixing, so with a prefix
    * the table is "drupal_sessions" or "test1234sessions", not "sessions". The
    * name is matched between characters that cannot be part of a name, so the
-   * driver's quotes and a schema qualifier do not get in the way.
+   * driver's quotes (backticks on MySQL, double quotes on PostgreSQL and
+   * SQLite) and a schema or attached database qualifier ("test1234"."sessions"
+   * on SQLite) do not get in the way.
    */
   private function sessionTablePattern(string $key, string $target): string {
     $id = $key . '.' . $target;
@@ -336,6 +394,10 @@ final class DatabaseCollector implements CollectorInterface {
    * session ID and its hash are redacted in any query, and anything that
    * looks like a password hash wherever it appears.
    *
+   * PostgreSQL's driver binds the values of inserts and updates (upsert
+   * queries included) to the statement itself, so core's statement events
+   * carry none for those queries there, and nothing is recorded for them.
+   *
    * @param \Drupal\request_inspector\Recording $recording
    *   The recording.
    * @param string $sql
@@ -351,7 +413,7 @@ final class DatabaseCollector implements CollectorInterface {
    *   Display values keyed by placeholder.
    */
   private function arguments(Recording $recording, string $sql, array $args, string $key, string $target): array {
-    $sensitive = (bool) preg_match($this->sessionTablePattern($key, $target), $sql);
+    $sensitive = $this->touchesSessions($sql, $key, $target);
     $result = [];
     foreach (array_slice($args, 0, self::MAX_ARGS, TRUE) as $placeholder => $value) {
       $secret = $sensitive || (is_string($value) && isset($recording->secrets[$value]));

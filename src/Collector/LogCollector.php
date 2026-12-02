@@ -95,10 +95,16 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
         $logs['dropped']++;
         return;
       }
+      $text = $this->format((string) $message, $context);
+      // A logged database exception ends with its query's values: none of a
+      // query on the sessions table is kept.
+      if (DatabaseCollector::namesSessionsTable($text)) {
+        $text = DatabaseCollector::withoutValues($text);
+      }
       $logs['entries'][] = [
         'channel' => RequestDescriber::truncate((string) ($context['channel'] ?? ''), 64),
         'level' => $level,
-        'message' => RequestDescriber::truncate($this->format((string) $message, $context), 2048),
+        'message' => RequestDescriber::truncate($text, 2048),
         'at' => $recording->sinceRequestStart(),
       ];
     }

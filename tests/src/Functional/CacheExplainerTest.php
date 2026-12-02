@@ -253,11 +253,24 @@ final class CacheExplainerTest extends BrowserTestBase {
     $this->drupalLogout();
     $anonymous = $this->request('/request-inspector-test/uncacheable', [], FALSE);
     $this->assertSame('MISS', $anonymous->getHeaderLine('X-Drupal-Cache'));
-    // What core does for a real anonymous visitor agrees with the check.
+    // What core does for a real anonymous visitor agrees with the check:
+    // this URL is never stored. Drupal 11.4 and later say so in the header.
+    // Drupal 11.3 sends the error page's own verdict instead, or "poor
+    // cacheability" when the exception makes the page uncacheable, as
+    // routing's plain 404 does (its 403 carries the access result's
+    // cacheability).
+    $before114 = version_compare(\Drupal::VERSION, '11.4', '<');
     foreach (['/acme-does-not-exist' => 404, '/admin/config' => 403] as $path => $status) {
       $visitor = $this->request($path, [], FALSE);
       $this->assertSame($status, $visitor->getStatusCode());
-      $this->assertStringStartsWith("UNCACHEABLE ($status, sub-request: ", $visitor->getHeaderLine('X-Drupal-Dynamic-Cache'));
+      $header = $visitor->getHeaderLine('X-Drupal-Dynamic-Cache');
+      $message = sprintf('Drupal %s, %s: X-Drupal-Dynamic-Cache: %s', \Drupal::VERSION, $path, $header);
+      if ($before114) {
+        $this->assertContains($header, $status === 404 ? ['UNCACHEABLE (poor cacheability)'] : ['MISS', 'HIT'], $message);
+      }
+      else {
+        $this->assertStringStartsWith("UNCACHEABLE ($status, sub-request: ", $header, $message);
+      }
     }
   }
 

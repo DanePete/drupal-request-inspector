@@ -517,7 +517,14 @@ final class CacheCollector implements CollectorInterface {
     if ($recording === NULL || !isset($recording->data['cache'])) {
       return;
     }
-    $dpc = ['cacheable_response' => $response instanceof CacheableResponseInterface, 'decision' => NULL];
+    $dpc = [
+      'cacheable_response' => $response instanceof CacheableResponseInterface,
+      'decision' => NULL,
+      // A header already there was set by a sub-request: the error page's
+      // own verdict. Drupal 11.4 quotes it as "sub-request: …"; 11.3 may
+      // replace it.
+      'header_before' => $response->headers->get('X-Drupal-Dynamic-Cache'),
+    ];
     if ($response instanceof CacheableResponseInterface) {
       $cacheability = CacheableMetadata::createFromObject($response->getCacheableMetadata());
       // Core judges max-age on the response's own value, before cache

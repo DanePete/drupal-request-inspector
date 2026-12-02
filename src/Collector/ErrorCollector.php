@@ -116,13 +116,22 @@ final class ErrorCollector implements CollectorInterface {
       return;
     }
     $previous = $exception->getPrevious();
+    $message = $exception->getMessage();
+    $previousMessage = $previous?->getMessage() ?? '';
+    // Core's database exceptions end with the query's values, and the
+    // driver's own message can quote one: none of a query on the sessions
+    // table is kept.
+    if (DatabaseCollector::namesSessionsTable($message)) {
+      $message = DatabaseCollector::withoutValues($message);
+      $previousMessage = DatabaseCollector::withoutValues($previousMessage);
+    }
     $recording->data['errors']['exceptions'][] = [
       'class' => get_class($exception),
-      'message' => RequestDescriber::truncate($exception->getMessage(), 2048),
+      'message' => RequestDescriber::truncate($message, 2048),
       'at' => $exception->getFile() . ':' . $exception->getLine(),
       'status' => $exception instanceof HttpExceptionInterface ? $exception->getStatusCode() : NULL,
       'phase' => $phase,
-      'previous' => $previous ? get_class($previous) . ': ' . RequestDescriber::truncate($previous->getMessage(), 512) : NULL,
+      'previous' => $previous ? get_class($previous) . ': ' . RequestDescriber::truncate($previousMessage, 512) : NULL,
       'stack' => CallerResolver::frames($exception->getTrace(), [], 12),
     ];
   }
@@ -139,9 +148,11 @@ final class ErrorCollector implements CollectorInterface {
     if (!isset($recording->data['errors'])) {
       return;
     }
+    // An uncaught database exception's message is in the fatal error's.
+    $message = DatabaseCollector::namesSessionsTable($error['message']) ? DatabaseCollector::withoutValues($error['message']) : $error['message'];
     $recording->data['errors']['fatal'] = [
       'type' => self::typeLabel($error['type']),
-      'message' => RequestDescriber::truncate($error['message'], 4096),
+      'message' => RequestDescriber::truncate($message, 4096),
       'at' => $error['file'] . ':' . $error['line'],
     ];
   }

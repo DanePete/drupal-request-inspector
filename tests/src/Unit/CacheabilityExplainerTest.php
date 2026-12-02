@@ -209,6 +209,87 @@ final class CacheabilityExplainerTest extends UnitTestCase {
   }
 
   /**
+   * Tests a request answered before Dynamic Page Cache saw it, on Drupal 11.3.
+   *
+   * From Drupal 11.4 the header says so: "UNCACHEABLE (404, sub-request:
+   * MISS)". Drupal 11.3 checks the response first and the request after, so
+   * the same 404 carries "UNCACHEABLE (poor cacheability)" (core's 404 from
+   * routing has max-age 0), and a 403 carries the error page's own verdict.
+   * Neither is about this URL, which is never stored.
+   *
+   * @param string|null $header
+   *   The header Drupal 11.3 sent.
+   * @param string|null $before
+   *   The header the response carried when it reached Dynamic Page Cache's
+   *   response listener: the error page's own verdict, if there was one.
+   * @param int $status
+   *   The response status.
+   * @param array<string, string> $finding
+   *   The expected arguments of the dpc.subrequest finding.
+   */
+  #[DataProvider('providerAnsweredBeforeDynamicPageCache')]
+  public function testAnsweredBeforeDynamicPageCache(?string $header, ?string $before, int $status, array $finding): void {
+    $explanation = CacheabilityExplainer::explain(self::cache([
+      'dpc' => [
+        'header' => $header,
+        'request_reached' => FALSE,
+        'header_before' => $before,
+        // Core's 404 from routing is not cacheable, and makes the error page
+        // max-age 0 once it is added to it.
+        'decision' => ['max-age' => $status === 404 ? 0 : -1, 'max_age_zero' => $status === 404],
+      ],
+      'page_cache' => ['status' => $status],
+    ]));
+    $verdict = $explanation['verdicts']['dpc'];
+    $this->assertSame(
+      ['not_stored', 'dpc.subrequest', ['@status' => (string) $status]],
+      [$verdict['status'], $verdict['code'], $verdict['args']],
+      (string) $header,
+    );
+    $findings = array_values(array_filter($explanation['findings'], static fn (array $item) => $item['code'] === 'dpc.subrequest'));
+    $this->assertSame([$finding], array_column($findings, 'args'));
+    // The header core sent is still shown, and said to be about the response.
+    $legacy = array_values(array_filter($explanation['findings'], static fn (array $item) => $item['code'] === 'dpc.legacy_header'));
+    $this->assertSame($header === NULL ? [] : [['@header' => $header]], array_column($legacy, 'args'));
+    // Nothing about this URL's own cacheability is blamed.
+    $this->assertNotContains('dpc.max_age', self::codes($explanation));
+  }
+
+  /**
+   * Provides what Drupal 11.3 sends for requests answered before routing ends.
+   *
+   * @return array<string, array{string|null, string|null, int, array<string, string>}>
+   *   Test cases.
+   */
+  public static function providerAnsweredBeforeDynamicPageCache(): array {
+    return [
+      '404 from routing' => ['UNCACHEABLE (poor cacheability)', 'MISS', 404, ['@status' => '404', '@sub' => 'MISS']],
+      '403, error page stored' => ['MISS', 'MISS', 403, ['@status' => '403', '@sub' => 'MISS']],
+      '403, error page served from the cache' => ['HIT', 'HIT', 403, ['@status' => '403', '@sub' => 'HIT']],
+      'redirect, no sub-request' => ['UNCACHEABLE (no cacheability)', NULL, 302, ['@status' => '302', '@sub' => '']],
+    ];
+  }
+
+  /**
+   * Tests that Drupal 11.4's own header wins over what was recorded.
+   */
+  public function testAnsweredBeforeDynamicPageCacheOnNewerCore(): void {
+    $explanation = CacheabilityExplainer::explain(self::cache([
+      'dpc' => [
+        'header' => 'UNCACHEABLE (404, sub-request: MISS)',
+        'request_reached' => FALSE,
+        'header_before' => 'MISS',
+      ],
+      'page_cache' => ['status' => 404],
+    ]));
+    $this->assertSame('dpc.subrequest', $explanation['verdicts']['dpc']['code']);
+    $this->assertNotContains('dpc.legacy_header', self::codes($explanation));
+    // A capture stored before the request was tracked is read as before.
+    $older = CacheabilityExplainer::explain(self::cache(['dpc' => ['header' => 'UNCACHEABLE (poor cacheability)']]));
+    $this->assertSame('dpc.poor_cacheability', $older['verdicts']['dpc']['code']);
+  }
+
+  /**
    * Tests the verdicts when Dynamic Page Cache is off or does not apply.
    */
   public function testDynamicPageCacheOffAndPost(): void {

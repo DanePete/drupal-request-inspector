@@ -114,6 +114,33 @@ final class CacheabilityExplainer {
       $findings[] = self::finding('dpc.no_header', 'info', 'dpc');
       return self::verdict('unknown', 'dpc.no_header');
     }
+    // Drupal 11.4 and later say in the header itself that the request was
+    // answered before Dynamic Page Cache saw it, and what the error page's
+    // sub-request got.
+    if (preg_match('/^UNCACHEABLE \((\d{3})(?:, sub-request: (.+))?\)$/', $header, $matches)) {
+      $findings[] = self::finding('dpc.subrequest', 'info', 'dpc', [
+        '@status' => $matches[1],
+        '@sub' => $matches[2] ?? '',
+      ]);
+      return self::verdict('not_stored', 'dpc.subrequest', ['@status' => $matches[1]]);
+    }
+    // Drupal 11.3 judges the response before it checks that its request
+    // listener saw the request, so a 403 or 404 raised while routing carries
+    // the error page's own verdict ("MISS", "HIT"), or "UNCACHEABLE (poor
+    // cacheability)" when the exception made the page uncacheable. Neither
+    // is about this URL, which Dynamic Page Cache never stores. The explanation
+    // is the one 11.4 gives, from the same two facts core 11.4 uses: whether
+    // the request reached its listener, and the header the response carried
+    // when it reached the response listener.
+    if (($dpc['request_reached'] ?? TRUE) === FALSE) {
+      $status = (string) ($cache['page_cache']['status'] ?? '');
+      $findings[] = self::finding('dpc.subrequest', 'info', 'dpc', [
+        '@status' => $status,
+        '@sub' => (string) ($dpc['header_before'] ?? ''),
+      ]);
+      $findings[] = self::finding('dpc.legacy_header', 'info', 'dpc', ['@header' => $header]);
+      return self::verdict('not_stored', 'dpc.subrequest', ['@status' => $status]);
+    }
     if ($header === 'HIT') {
       $findings[] = self::finding('dpc.hit', 'ok', 'dpc');
       return self::verdict('hit', 'dpc.hit');
@@ -138,13 +165,6 @@ final class CacheabilityExplainer {
     if ($header === 'UNCACHEABLE (no cacheability)') {
       $findings[] = self::finding('dpc.plain_response', 'info', 'dpc');
       return self::verdict('not_stored', 'dpc.plain_response');
-    }
-    if (preg_match('/^UNCACHEABLE \((\d{3})(?:, sub-request: (.+))?\)$/', $header, $matches)) {
-      $findings[] = self::finding('dpc.subrequest', 'info', 'dpc', [
-        '@status' => $matches[1],
-        '@sub' => $matches[2] ?? '',
-      ]);
-      return self::verdict('not_stored', 'dpc.subrequest', ['@status' => $matches[1]]);
     }
     $findings[] = self::finding('dpc.other', 'info', 'dpc', ['@header' => $header]);
     return self::verdict('unknown', 'dpc.other', ['@header' => $header]);

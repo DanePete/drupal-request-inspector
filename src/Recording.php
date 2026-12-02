@@ -88,10 +88,16 @@ final class Recording {
 
   /**
    * Adds a value that must never be stored, in any form it is found.
+   *
+   * Also in the form a LIKE pattern takes it: core escapes the raw path of
+   * every request for its path alias lookup (Connection::escapeLike()), so a
+   * one-time login hash with an underscore reaches the recorded query value
+   * as "abc\_def". Core's hashes are base64url, so about half have one.
    */
   public function addSecret(string $value): void {
     if (strlen($value) >= RequestDescriber::MIN_SECRET_LENGTH) {
       $this->secrets[$value] = TRUE;
+      $this->secrets[addcslashes($value, '\\%_')] = TRUE;
     }
   }
 

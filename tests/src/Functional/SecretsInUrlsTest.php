@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\request_inspector\Functional;
 
 use Drupal\Core\Database\Database;
+use Drupal\Core\Routing\RouteProvider;
 use Drupal\Core\Test\AssertMailTrait;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\request_inspector\Traits\InspectorTestTrait;
@@ -15,9 +16,10 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  * Tests that secrets in URLs stay out of a capture, wherever they turn up.
  *
  * Redacting the stored URL is not enough: core's route cache ID holds the
- * whole query string, and path alias lookups hold the raw path, so a CSRF
- * token, a query-string key or a one-time login hash reaches the recorded
- * query values of every request that carries one.
+ * path (and, until Drupal 12, the whole query string), and path alias
+ * lookups hold the raw path, escaped for LIKE, so a CSRF token, a
+ * query-string key or a one-time login hash reaches the recorded query
+ * values of the request that carries one.
  */
 #[Group('request_inspector')]
 #[RunTestsInSeparateProcesses]
@@ -83,29 +85,89 @@ final class SecretsInUrlsTest extends BrowserTestBase {
     }
     $this->assertContains('/user/reset/[redacted]', array_column($storage->list($uid), 'uri'));
 
-    // Nowhere in any capture.
+    // Nowhere in any capture. Captures are keyed by token: a GET and a POST
+    // of the same form share a URI.
     $captures = [];
+    $labels = [];
     foreach ($storage->list($uid) as $summary) {
-      $captures[$summary['uri']] = $storage->loadOwn($summary['token'], $uid);
+      $token = (string) $summary['token'];
+      $captures[$token] = $storage->loadOwn($token, $uid);
+      $labels[$token] = ($captures[$token]['request']['method'] ?? '?') . ' ' . $summary['uri'];
     }
+    // Each as it was sent, and as a LIKE pattern holds it: core escapes the
+    // raw path for its alias lookup, and base64url hashes can have "_".
+    foreach ($secrets as $what => $secret) {
+      $secrets["$what, escaped for LIKE"] = addcslashes($secret, '\\%_');
+    }
+    $secrets = array_unique($secrets);
     $everything = serialize($captures);
     foreach ($secrets as $what => $secret) {
-      $this->assertStringNotContainsString($secret, $everything, "The $what is not in any capture.");
+      $this->assertStringNotContainsString($secret, $everything, "The $what ($secret) is in a capture, at:\n" . implode("\n", self::locate($captures, $secret, $labels)));
     }
-    // Where they would have been: core's route cache ID, read and written
-    // with the query string in it, is recorded with the key redacted.
-    $this->assertStringContainsString('api_key=[redacted]', $everything);
+    // Where they would have been. Core's path alias lookup and route cache
+    // ID hold the raw path of the one-time login link; both are recorded
+    // query values, and hold it redacted.
+    $reset = array_values(array_filter($captures, static fn (?array $capture) => ($capture['request']['uri'] ?? '') === '/user/reset/[redacted]'));
+    $this->assertCount(1, $reset, implode("\n", $labels));
+    $values = implode("\n", array_map(static fn (array $query) => implode(' ', (array) $query['args']), $reset[0]['sections']['database']['queries'] ?? []));
+    $this->assertStringContainsString('/user/reset/[redacted]', $values, $values);
+    // Core's route cache ID holds the whole query string too, where core
+    // caches lookups of a request with one. Core stopped doing that in
+    // Drupal 12.0 (RouteProvider::useRouteCache(), issue #3123401).
+    if (!method_exists(RouteProvider::class, 'useRouteCache')) {
+      $this->assertStringContainsString('api_key=[redacted]', $everything);
+    }
 
     // Nowhere in the stored rows either, read raw.
     $rows = Database::getConnection()->select('key_value_expire', 'k')
-      ->fields('k', ['value'])
+      ->fields('k', ['collection', 'name', 'value'])
       ->condition('collection', 'request_inspector.%', 'LIKE')
-      ->execute()?->fetchCol() ?? [];
+      ->execute()?->fetchAll() ?? [];
     $this->assertNotEmpty($rows);
-    $raw = implode("\n", $rows);
     foreach ($secrets as $what => $secret) {
-      $this->assertStringNotContainsString($secret, $raw, "The $what is not in the stored rows.");
+      foreach ($rows as $row) {
+        $value = (string) $row->value;
+        if (str_contains($value, $secret)) {
+          $data = unserialize($value, ['allowed_classes' => FALSE]);
+          $this->fail(sprintf("The %s (%s) is in the stored row %s %s (%s), at:\n%s", $what, $secret, $row->collection, $row->name, $labels[$row->name] ?? 'not a listed capture', implode("\n", self::locate(['row' => $data], $secret))));
+        }
+      }
     }
+  }
+
+  /**
+   * Returns where a string occurs in nested data, with the text around it.
+   *
+   * @param array<mixed> $data
+   *   The data.
+   * @param string $needle
+   *   The string.
+   * @param array<string, string> $labels
+   *   Labels for the top-level keys.
+   *
+   * @return list<string>
+   *   One line per occurrence: the path of keys, and the value shortened.
+   */
+  private static function locate(array $data, string $needle, array $labels = []): array {
+    $found = [];
+    $walk = static function (mixed $value, string $path) use (&$walk, &$found, $needle): void {
+      if (is_array($value)) {
+        foreach ($value as $key => $item) {
+          if (is_string($key) && str_contains($key, $needle)) {
+            $found[] = "$path [key] $key";
+          }
+          $walk($item, "$path.$key");
+        }
+      }
+      elseif (is_string($value) && str_contains($value, $needle)) {
+        $at = (int) strpos($value, $needle);
+        $found[] = $path . ': …' . substr($value, max(0, $at - 120), 240 + strlen($needle)) . '…';
+      }
+    };
+    foreach ($data as $key => $item) {
+      $walk($item, (string) ($labels[$key] ?? $key));
+    }
+    return $found ?: ['(not found in the unserialized data)'];
   }
 
 }

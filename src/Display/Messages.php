@@ -124,12 +124,19 @@ final class Messages {
       'dpc.request_policy' => $this->t('Not stored: a request policy rule excludes this request.'),
       'dpc.response_policy' => $this->t('Not stored: a response policy rule excludes this response.'),
       'dpc.plain_response' => $this->t('Not stored: the response has no cacheability metadata (it does not implement CacheableResponseInterface), so the caches cannot know when it would go stale.'),
+      // Without a sub-request's verdict there was no sub-request: the
+      // response was set before Dynamic Page Cache saw the request (a
+      // redirect while routing, or an error answered without an error page,
+      // as JSON errors are).
       'dpc.subrequest' => match (TRUE) {
         $filled('@status') && $filled('@sub') => $this->t('Not stored for this URL: the @status page was built by a sub-request, which Dynamic Page Cache judged on its own (sub-request: @sub).', $args),
-        $filled('@status') => $this->t('Not stored for this URL: the @status page was built by a sub-request, which Dynamic Page Cache judged on its own.', $args),
+        $filled('@status') => $this->t('Not stored for this URL: the @status response was produced before Dynamic Page Cache saw the request, while routing for example, so it is never stored.', $args),
         $filled('@sub') => $this->t('Not stored for this URL: the error page was built by a sub-request, which Dynamic Page Cache judged on its own (sub-request: @sub).', $args),
-        default => $this->t('Not stored for this URL: the error page was built by a sub-request, which Dynamic Page Cache judged on its own.'),
+        default => $this->t('Not stored for this URL: the response was produced before Dynamic Page Cache saw the request, while routing for example, so it is never stored.'),
       },
+      'dpc.legacy_header' => $filled('@header')
+        ? $this->t('Core sent X-Drupal-Dynamic-Cache: @header. Before Drupal 11.4, that header describes the response that was sent (the error page, for example), not this URL, which is never stored. Drupal 11.4 and later say so in the header.', $args)
+        : $this->t('Before Drupal 11.4, the X-Drupal-Dynamic-Cache header sent here describes the response that was sent (the error page, for example), not this URL, which is never stored. Drupal 11.4 and later say so in the header.'),
       'dpc.error_page' => $filled('@status')
         ? $this->t('Not stored for this URL: the request was refused while routing, so the @status page is built by a sub-request, which Dynamic Page Cache stores and serves on its own.', $args)
         : $this->t('Not stored for this URL: the request was refused while routing, so the error page is built by a sub-request, which Dynamic Page Cache stores and serves on its own.'),

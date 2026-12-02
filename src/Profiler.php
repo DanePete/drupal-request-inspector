@@ -184,8 +184,15 @@ final class Profiler {
     ];
     $this->context->recording = $recording;
     $this->startCollectors($recording);
+    // Whether the request gets as far as Dynamic Page Cache's request
+    // listener (priority 27). Drupal 11.3's header does not say when it
+    // did not, as for a 403 or 404 raised while routing; 11.4's does.
+    if (isset($recording->data['cache'])) {
+      $recording->data['cache']['dpc']['request_reached'] = FALSE;
+    }
     $this->listen(KernelEvents::REQUEST, [$this, 'onRequestAuthenticated'], 299);
     $this->listen(KernelEvents::REQUEST, [$this, 'onRequestRouted'], 31);
+    $this->listen(KernelEvents::REQUEST, [$this, 'onRequestReachingDynamicPageCache'], 28);
     $this->listen(KernelEvents::CONTROLLER, [$this, 'onController'], self::CONTROLLER_PRIORITY);
     $this->listen(KernelEvents::EXCEPTION, [$this, 'onException'], 1000);
     $this->listen(KernelEvents::RESPONSE, [$this, 'beforeDynamicPageCache'], 8);
@@ -230,6 +237,19 @@ final class Profiler {
     $this->listen(KernelEvents::CONTROLLER, [$this, 'onController'], self::CONTROLLER_PRIORITY);
     $this->listen(KernelEvents::EXCEPTION, [$this, 'onException'], 1000);
     return $recording;
+  }
+
+  /**
+   * Notes that the main request is about to reach Dynamic Page Cache.
+   *
+   * Just before its request listener rather than after it: a Dynamic Page
+   * Cache hit ends the request event there.
+   */
+  public function onRequestReachingDynamicPageCache(RequestEvent $event): void {
+    $recording = $this->context->recording;
+    if ($recording !== NULL && $recording->mode === Recording::MODE_REQUEST && $event->isMainRequest() && isset($recording->data['cache'])) {
+      $recording->data['cache']['dpc']['request_reached'] = TRUE;
+    }
   }
 
   /**
