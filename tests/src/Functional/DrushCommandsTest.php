@@ -59,6 +59,19 @@ final class DrushCommandsTest extends BrowserTestBase {
     $this->assertGreaterThan(0, $shown['queries']);
     $this->assertArrayHasKey('dpc', $shown['cache']);
 
+    // A capture whose ID starts with "-", as 1.0.0 could make, is reached
+    // past "--", which ends the options.
+    $dashed = '-acmeDashedToken01234567';
+    $original = $this->profiles()->loadOwn($captured, (int) $developer->id());
+    $this->assertIsArray($original);
+    $limits = ['profile_lifetime' => 3600, 'profiles_per_user' => 50];
+    $this->profiles()->save(['token' => $dashed, 'summary' => ['token' => $dashed] + $original['summary']] + $original, $limits);
+    $this->drush('request-inspector:show', [$developer->getAccountName(), '--', $dashed]);
+    $this->assertSame($dashed, json_decode($this->getOutput(), TRUE)['summary']['token']);
+    // Back to the one capture the rest of the test expects.
+    $this->profiles()->deleteForUser((int) $developer->id());
+    $this->profiles()->save($original, $limits);
+
     $this->drush('request-inspector:list', [(string) $developer->id()], ['format' => 'json']);
     $this->assertSame([$captured], array_column(json_decode($this->getOutput(), TRUE), 'token'));
 

@@ -118,6 +118,8 @@ final class SecretsInUrlsTest extends BrowserTestBase {
     // Core's route cache ID holds the whole query string too, where core
     // caches lookups of a request with one. Core stopped doing that in
     // Drupal 12.0 (RouteProvider::useRouteCache(), issue #3123401).
+    // Needed on 11.3 and 11.4, which lack the method; on 12 it always exists.
+    // @phpstan-ignore function.alreadyNarrowedType
     if (!method_exists(RouteProvider::class, 'useRouteCache')) {
       $this->assertStringContainsString('api_key=[redacted]', $everything);
     }

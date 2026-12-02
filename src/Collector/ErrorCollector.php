@@ -121,9 +121,13 @@ final class ErrorCollector implements CollectorInterface {
     // Core's database exceptions end with the query's values, and the
     // driver's own message can quote one: none of a query on the sessions
     // table is kept, nor of any query when query values are off.
-    if (DatabaseCollector::keepsNoValues($recording, $message) || DatabaseCollector::keepsNoValues($recording, $previousMessage)) {
+    if (DatabaseCollector::namesSessionsTable($message)) {
       $message = DatabaseCollector::withoutValues($message);
       $previousMessage = DatabaseCollector::withoutValues($previousMessage);
+    }
+    else {
+      $message = DatabaseCollector::errorWithoutValues($recording, $message);
+      $previousMessage = DatabaseCollector::errorWithoutValues($recording, $previousMessage);
     }
     $recording->data['errors']['exceptions'][] = [
       'class' => get_class($exception),
@@ -149,7 +153,7 @@ final class ErrorCollector implements CollectorInterface {
       return;
     }
     // An uncaught database exception's message is in the fatal error's.
-    $message = DatabaseCollector::keepsNoValues($recording, $error['message']) ? DatabaseCollector::withoutValues($error['message']) : $error['message'];
+    $message = DatabaseCollector::errorWithoutValues($recording, $error['message']);
     $recording->data['errors']['fatal'] = [
       'type' => self::typeLabel($error['type']),
       'message' => RequestDescriber::truncate($message, 4096),

@@ -332,14 +332,23 @@ final class DatabaseCollectorTest extends KernelTestBase {
       'errors' => $errors->export($recording),
       'logs' => $logs->export($recording),
     ];
-    // Not vacuous: core's message lists the values on every driver.
-    $this->assertStringContainsString('northwind-private-note', $e->getMessage());
+    // Not vacuous: the duplicate key is in core's message on every driver.
+    // MySQL and MariaDB quote it ("Duplicate entry"), PostgreSQL repeats it
+    // in its detail ("Key (email)=(…)"), and on MySQL, MariaDB and SQLite
+    // core lists every value after the statement. PostgreSQL's driver binds
+    // the values to the statement itself, so core lists none there.
+    $this->assertStringContainsString('jane.doe@northwind.example.test', $e->getMessage());
     $this->assertCount(1, $export['database']['failures']);
     $error = (string) $export['database']['queries'][$export['database']['failures'][0]]['error'];
     $this->assertMatchesRegularExpression('/^\S+: SQLSTATE\[23[0-9A-Z]{3}\]/', $error);
     $this->assertCount(1, $export['errors']['exceptions']);
-    $this->assertStringStartsWith('SQLSTATE[23', $export['errors']['exceptions'][0]['message']);
+    $exception = $export['errors']['exceptions'][0]['message'];
+    $this->assertStringStartsWith('SQLSTATE[23', $exception);
+    // What the error is about is kept: the statement names the table.
+    $this->assertStringContainsString('acme_customer', $exception);
+    $this->assertStringContainsString('[redacted]', $exception);
     $this->assertCount(1, $export['logs']['entries']);
+    $this->assertStringContainsString('acme_customer', $export['logs']['entries'][0]['message']);
     $everything = serialize($export);
     foreach ($row as $value) {
       $this->assertStringNotContainsString($value, $everything, 'Driver ' . $database->driver() . ': ' . print_r($export, TRUE));

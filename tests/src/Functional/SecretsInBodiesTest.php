@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\request_inspector\Functional;
 
+use Drupal\Core\Database\Database;
 use Drupal\Tests\BrowserTestBase;
 use Drupal\Tests\request_inspector\Traits\InspectorTestTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -77,11 +78,22 @@ final class SecretsInBodiesTest extends BrowserTestBase {
     $this->assertSame(200, $response->getStatusCode());
     $json = $this->waitForProfile($response->getHeaderLine('X-Request-Inspector-Token'), $uid);
 
-    // Each was written to the database by the request that carried it, and
-    // the query that wrote it was recorded, with the other values kept.
+    // Each was written to the database by the request that carried it, in
+    // the state table, and the write was recorded. Its values are recorded
+    // too, the other field's among them, except on PostgreSQL: its driver
+    // binds the values of inserts and updates to the statement itself, so
+    // core's query events carry none (as the README says).
+    $postgres = Database::getConnection()->databaseType() === 'pgsql';
     foreach (['form' => $form, 'JSON' => $json] as $what => $capture) {
-      $values = implode("\n", array_map(static fn (array $query) => implode(' ', (array) $query['args']), $capture['sections']['database']['queries'] ?? []));
-      $this->assertStringContainsString('northwind-trading', $values, "The $what capture holds the state write.");
+      $writes = array_filter($capture['sections']['database']['queries'] ?? [], static fn (array $query) => (bool) preg_match('/^\s*(?:INSERT|UPDATE|MERGE|REPLACE)\b.*key_value\b/s', $query['sql']));
+      $this->assertNotEmpty($writes, "The $what capture records the state write.");
+      $values = implode("\n", array_map(static fn (array $query) => implode(' ', (array) $query['args']), $writes));
+      if ($postgres) {
+        $this->assertSame('', trim($values), "The $what capture's state write carries no values on PostgreSQL.");
+      }
+      else {
+        $this->assertStringContainsString('northwind-trading', $values, "The $what capture holds the values of the state write.");
+      }
       $everything = serialize($capture);
       foreach (['northwind-form-key-0123456789', 'northwind-json-secret-0123456789'] as $secret) {
         $this->assertStringNotContainsString($secret, $everything, "The $what capture holds $secret.");

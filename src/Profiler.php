@@ -653,9 +653,17 @@ final class Profiler {
 
   /**
    * Returns a new random token for a profile.
+   *
+   * 18 random bytes in URL-safe base64. Never one that starts with "-": a
+   * command line reads that as an option, so Drush could not be given it. A
+   * draw that does is thrown away and another made, which leaves the first
+   * character one of 63 and the token as unguessable as before.
    */
   private static function newToken(): string {
-    return Crypt::randomBytesBase64(18);
+    do {
+      $token = Crypt::randomBytesBase64(18);
+    } while (str_starts_with($token, '-'));
+    return $token;
   }
 
 }

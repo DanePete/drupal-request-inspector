@@ -159,6 +159,11 @@ and fail the build if the query count or the time is over budget.
 | `request-inspector:show <user> <token>` | Prints a capture's summary, or all of it with `--full`. |
 | `request-inspector:reset` | Turns the inspector off for everyone and deletes every capture. `--keep-captures` keeps them. |
 
+Capture IDs made by 1.0.1 and later never start with `-`. One made by 1.0.0
+may; Drush would read it as an option, so put `--` before it:
+`drush request-inspector:show dev -- -AbC123…`. It opens in the browser as
+any other does.
+
 ## Architecture
 
 ### Activation, and the cheap check
@@ -308,10 +313,13 @@ error messages), to the fields of a form or JSON request body, and to paths:
   their errors, and core's database exceptions list every value of the
   query); anything that looks like a password hash. Turning off "Record query
   values" keeps all query values out, failed queries' errors, exceptions and
-  log lines included. On PostgreSQL the values of inserts and
-  updates (upsert queries included) are never recorded at all: core's driver
-  binds them to the statement itself, so core's query events do not carry
-  them.
+  log lines included: there the values the database quotes (MySQL's
+  "Duplicate entry", PostgreSQL's "Key (…)=(…)") and core's list of the
+  query's values are replaced, and what the error is about (its SQLSTATE,
+  the constraint, table and column, and the statement) is kept. On
+  PostgreSQL the values of inserts and updates (upsert queries included)
+  are never recorded at all: core's driver binds them to the statement
+  itself, so core's query events do not carry them.
 
 Secrets in other shapes, such as a custom header or parameter with an
 ordinary name, a token shorter than six characters, or a secret in the path of

@@ -136,18 +136,21 @@ final class ErrorAndLogCollectorTest extends KernelTestBase {
     $logger->info('Plain message');
     // A channel created after recording started gets the logger too.
     $this->container->get('logger.factory')->get('northwind')->error('Late channel');
+    // An empty value reads as nothing, as in the database log.
+    $logger->info('Acme coupon @code applied.', ['@code' => NULL]);
     $this->endRecording();
     $logger->info('Not recorded');
     $collector->stop($recording);
 
     $export = $collector->export($recording);
-    $this->assertSame(3, $export['total']);
+    $this->assertSame(4, $export['total']);
     $this->assertSame(2, $export['problems']);
     $this->assertSame('acme', $export['entries'][0]['channel']);
     $this->assertSame(4, $export['entries'][0]['level']);
     // Placeholders are filled in and the result is plain text.
     $this->assertSame('Northwind order 42 could not be synced: <b>timeout</b>.', $export['entries'][0]['message']);
     $this->assertSame('northwind', $export['entries'][2]['channel']);
+    $this->assertSame('Acme coupon  applied.', $export['entries'][3]['message']);
   }
 
 }

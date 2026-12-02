@@ -99,9 +99,7 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
       // A logged database exception ends with its query's values: none of a
       // query on the sessions table is kept, nor of any query when query
       // values are off.
-      if (DatabaseCollector::keepsNoValues($recording, $text)) {
-        $text = DatabaseCollector::withoutValues($text);
-      }
+      $text = DatabaseCollector::errorWithoutValues($recording, $text);
       $logs['entries'][] = [
         'channel' => RequestDescriber::truncate((string) ($context['channel'] ?? ''), 64),
         'level' => $level,
@@ -124,8 +122,19 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
    */
   private function format(string $message, array $context): string {
     try {
-      $variables = $this->parser->parseMessagePlaceholders($message, $context);
-      $text = $variables ? (string) new FormattableMarkup($message, $variables) : $message;
+      // A placeholder's value may be NULL (an empty field, say); it reads as
+      // nothing, as in the database log. Anything that is not text is left
+      // out rather than passed on to fail.
+      $arguments = [];
+      foreach ($this->parser->parseMessagePlaceholders($message, $context) as $name => $value) {
+        if (is_scalar($value) || $value instanceof \Stringable) {
+          $arguments[(string) $name] = $value;
+        }
+        elseif ($value === NULL) {
+          $arguments[(string) $name] = '';
+        }
+      }
+      $text = $arguments ? (string) new FormattableMarkup($message, $arguments) : $message;
       return Html::decodeEntities(strip_tags($text));
     }
     catch (\Throwable) {

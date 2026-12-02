@@ -157,9 +157,11 @@ final class DatabaseCollector implements CollectorInterface {
       return;
     }
     // With query values off, no value is kept in any form, errors included.
-    $message = $this->touchesSessions($event->queryString, $event->key, $event->target) || !$recording->limit('record_query_arguments')
-      ? self::withoutValues($event->exceptionMessage)
-      : RequestDescriber::truncate($event->exceptionMessage, 1024);
+    $message = match (TRUE) {
+      $this->touchesSessions($event->queryString, $event->key, $event->target) => self::withoutValues($event->exceptionMessage),
+      !$recording->limit('record_query_arguments') => RequestDescriber::truncate(self::scrubErrorValues($event->exceptionMessage), 1024),
+      default => RequestDescriber::truncate($event->exceptionMessage, 1024),
+    };
     $this->record($recording, $event->queryString, $event->args, $event->key, $event->target, $event->caller, $event->startTime, $event->time - $event->startTime, $event->exceptionClass . ': ' . $message);
   }
 
@@ -177,15 +179,89 @@ final class DatabaseCollector implements CollectorInterface {
   }
 
   /**
-   * Returns whether a database error, as text, must be kept without values.
+   * Returns a database error, as text, without the values it may quote.
    *
-   * Always when it is about the sessions table, and for any table when the
-   * recording keeps no query values. Text without an SQLSTATE is never a
-   * database error, and is kept as it is.
+   * Every value is removed from an error about the sessions table. When the
+   * recording keeps no query values, the values are replaced in any other
+   * database error (see ::scrubErrorValues()). Text without an SQLSTATE is
+   * never a database error, and is returned as it is.
    */
-  public static function keepsNoValues(Recording $recording, string $text): bool {
-    return str_contains($text, 'SQLSTATE[')
-      && (!$recording->limit('record_query_arguments') || self::namesSessionsTable($text));
+  public static function errorWithoutValues(Recording $recording, string $text): string {
+    if (!str_contains($text, 'SQLSTATE[')) {
+      return $text;
+    }
+    if (self::namesSessionsTable($text)) {
+      return self::withoutValues($text);
+    }
+    return $recording->limit('record_query_arguments') ? $text : self::scrubErrorValues($text);
+  }
+
+  /**
+   * Replaces the values a database error quotes, keeping what it is about.
+   *
+   * The SQLSTATE, the error's name, the constraint, table and column names
+   * and the statement stay; values become "[redacted]":
+   * - core's exception message ends with print_r() of every value;
+   * - MySQL and MariaDB quote a value ("Duplicate entry '…' for key
+   *   'PRIMARY'", "Incorrect integer value: '…' for column 'id'");
+   * - PostgreSQL repeats one in its detail ("Key (email)=(…) already
+   *   exists.", "Failing row contains (…).") and quotes bad input
+   *   ("invalid input syntax for type integer: "…"");
+   * - SQLite names the constraint only ("UNIQUE constraint failed:
+   *   acme_customer.email").
+   * Any other quoted text in the driver's message is taken for a value too,
+   * unless a word such as "key", "column", "table" or "constraint" comes
+   * just before it.
+   */
+  public static function scrubErrorValues(string $text): string {
+    $redacted = RequestDescriber::REDACTED;
+    // Core's list of the query's values: from "; Array (" to its closing
+    // parenthesis on a line of its own, or to the end if it was cut short.
+    $text = preg_replace('/;\s*Array\s*\((?:\s*\)\n?|\n.*\n\)\n?|.*$)/s', '; ' . $redacted, $text) ?? self::withoutValues($text);
+    $start = strpos($text, 'SQLSTATE[');
+    if ($start === FALSE) {
+      return $text;
+    }
+    // The driver's message runs up to the statement core appends to it.
+    $end = preg_match('/: (?:SELECT|INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT|WITH|CREATE|ALTER|DROP|TRUNCATE)\b/', $text, $matches, PREG_OFFSET_CAPTURE, $start)
+      ? $matches[0][1]
+      : strlen($text);
+    $driver = substr($text, $start, $end - $start);
+    $key = '(Key \((?:[^()]|\([^()]*\))*\)=\()';
+    $rules = [
+      '/' . $key . '.*?(\)(?= already exists| is not present| is still referenced| conflicts with))/s' => '$1' . $redacted . '$2',
+      '/' . $key . '(?!' . preg_quote($redacted, '/') . '\)).*$/m' => '$1' . $redacted . ')',
+      '/(Failing row contains \().*$/m' => '$1' . $redacted . ').',
+      "/(Duplicate entry ').*(' for key )/s" => '$1' . $redacted . '$2',
+      "/(Incorrect [\\w ]+ value: ').*(' for column )/" => '$1' . $redacted . '$2',
+      '/(invalid input (?:syntax|value) for [^:\n]*: ").*("\s*$)/m' => '$1' . $redacted . '$2',
+    ];
+    $driver = preg_replace(array_keys($rules), array_values($rules), $driver) ?? self::withoutValues($driver);
+    $names = [
+      'key',
+      'column',
+      'table',
+      'constraint',
+      'relation',
+      'index',
+      'type',
+      'database',
+      'schema',
+      'sequence',
+      'function',
+      'trigger',
+      'savepoint',
+      'field',
+      'view',
+    ];
+    $driver = preg_replace_callback(
+      '/(\w+)?(\s*)(\'(?:[^\'\\\\]|\\\\.|\'\')*\'|"(?:[^"\\\\]|\\\\.|"")*")/',
+      static fn (array $match): string => in_array(strtolower($match[1]), $names, TRUE)
+        ? $match[0]
+        : $match[1] . $match[2] . $match[3][0] . $redacted . $match[3][0],
+      $driver,
+    ) ?? self::withoutValues($driver);
+    return substr($text, 0, $start) . $driver . substr($text, $end);
   }
 
   /**
