@@ -189,7 +189,7 @@ final class CacheExplainerTest extends BrowserTestBase {
 
     // A capture cut only a little, close to the limit, with the check of a
     // page whose own capture is not cut at all added to it.
-    $this->drupalGet('/request-inspector-test/noisy');
+    $this->drupalGetPastTestDeprecation('/request-inspector-test/noisy');
     $token = $this->lastToken();
     $before = $this->waitForProfile($token, $this->uid);
     $this->assertNotContains('details', $before['truncated']);

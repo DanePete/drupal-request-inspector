@@ -48,7 +48,7 @@ final class AccessTest extends BrowserTestBase {
     $this->assertSame('off', $verdicts['page_cache']['status']);
     // Placeholders, messages and everything else are captured without them.
     foreach (['lazy', 'message', 'noisy', 'uncacheable'] as $page) {
-      $this->drupalGet('/request-inspector-test/' . $page);
+      $this->drupalGetPastTestDeprecation('/request-inspector-test/' . $page);
       $this->assertSession()->statusCodeEquals(200);
       $captured = $this->waitForProfile($this->lastToken(), (int) $developer->id());
       $this->assertSame('off', $captured['sections']['cache']['explanation']['verdicts']['dpc']['status'], $page);

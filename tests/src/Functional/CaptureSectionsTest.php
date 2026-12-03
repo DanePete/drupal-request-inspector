@@ -36,7 +36,7 @@ final class CaptureSectionsTest extends BrowserTestBase {
     $developer = $this->drupalCreateUser(['use request inspector']);
     $this->drupalLogin($developer);
     $this->turnInspectorOn();
-    $this->drupalGet('/request-inspector-test/noisy');
+    $this->drupalGetPastTestDeprecation('/request-inspector-test/noisy');
     $this->assertSession()->statusCodeEquals(200);
     $token = $this->lastToken();
     $timing = (string) $this->getSession()->getResponseHeader('Server-Timing');

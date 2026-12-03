@@ -6,7 +6,6 @@ namespace Drupal\request_inspector\Form;
 
 use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Form\RedundantEditableConfigNamesTrait;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Url;
 use Drupal\request_inspector\Collector\HookCollector;
@@ -19,7 +18,19 @@ use Drupal\request_inspector\Collector\HookCollector;
  */
 final class SettingsForm extends ConfigFormBase {
 
-  use RedundantEditableConfigNamesTrait;
+  /**
+   * {@inheritdoc}
+   *
+   * The form uses #config_target instead. This replaces core's
+   * RedundantEditableConfigNamesTrait, whose method has no native return
+   * type, which Drupal 12 reports as a deprecation.
+   *
+   * @return string[]
+   *   No configuration names.
+   */
+  protected function getEditableConfigNames(): array {
+    return [];
+  }
 
   /**
    * {@inheritdoc}

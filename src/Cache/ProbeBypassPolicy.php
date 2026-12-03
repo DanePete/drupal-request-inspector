@@ -18,7 +18,7 @@ final class ProbeBypassPolicy implements RequestPolicyInterface {
   /**
    * {@inheritdoc}
    */
-  public function check(Request $request) {
+  public function check(Request $request): ?string {
     return $request->attributes->get(AnonymousProbe::ATTRIBUTE) === TRUE ? static::DENY : NULL;
   }
 

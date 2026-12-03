@@ -22,6 +22,30 @@ trait InspectorTestTrait {
   }
 
   /**
+   * Visits a path with the browser, letting the test page's deprecation by.
+   *
+   * The noisy test page raises a made-up deprecation on purpose, for the
+   * inspector to record. Core passes every deprecation a test site raises on
+   * to the test runner, where Drupal 12 counts it against the test. Only that
+   * one message is dropped here; any other deprecation is still reported.
+   */
+  protected function drupalGetPastTestDeprecation(string $path): void {
+    $previous = NULL;
+    $previous = set_error_handler(static function (int $level, string $message, string $file = '', int $line = 0) use (&$previous): bool {
+      if ($level === E_USER_DEPRECATED && str_starts_with($message, 'request_inspector_test_old() is deprecated')) {
+        return TRUE;
+      }
+      return $previous !== NULL && $previous($level, $message, $file, $line) !== FALSE;
+    });
+    try {
+      $this->drupalGet($path);
+    }
+    finally {
+      restore_error_handler();
+    }
+  }
+
+  /**
    * Requests a path with the browser's cookies and extra headers.
    *
    * Mink keeps request headers for every later request, so requests that
