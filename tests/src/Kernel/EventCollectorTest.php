@@ -115,7 +115,9 @@ final class EventCollectorTest extends KernelTestBase {
     $this->assertStringStartsWith('Closure in ' . self::class, $inner['listener']);
     // The nested listener's time counts in the outer one's total, not its own.
     $this->assertGreaterThanOrEqual($inner['total'], $nesting['total']);
-    $this->assertLessThanOrEqual($nesting['total'] - $inner['total'] + 0.001, $nesting['self']);
+    // Times are rounded to the millisecond, so the bound is rounded too:
+    // 0.015 - 0.002 + 0.001 is 0.013999... in floating point, not 0.014.
+    $this->assertLessThanOrEqual(round($nesting['total'] - $inner['total'] + 0.001, 6), $nesting['self']);
     // The listener after the one that stopped the event never ran.
     $this->assertCount(4, array_filter($export['listeners'], static fn (array $listener) => $listener['event'] === 'acme.outer'));
     $this->assertSame(['acme.outer', 'acme.inner', 'acme.unused'], $export['measured']);
