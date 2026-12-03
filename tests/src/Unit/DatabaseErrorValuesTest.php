@@ -156,6 +156,20 @@ final class DatabaseErrorValuesTest extends UnitTestCase {
         "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: " . $sql . "; [:db_insert_placeholder_0='northwind] x', :db_insert_placeholder_1='jane.doe@north",
         "SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: acme_customer.email: " . $sql . '; [redacted]',
       ],
+      // Core has PDO emulate prepared statements on MySQL and PostgreSQL, so
+      // the statement the database quotes has the values written in.
+      'MariaDB, syntax error after a value, as core throws it' => [
+        "SQLSTATE[42000]: Syntax error or access violation: 1064 You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'WHERE note = 'northwind-private-note' LIMIT 1' at line 1: SELECT 1 FROM \"acme_customer\" WHERE WHERE note = :note LIMIT 1; Array\n(\n    [:note] => northwind-private-note\n)\n",
+        "SQLSTATE[42000]: Syntax error or access violation: 1064 You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '[redacted]' at line 1: SELECT 1 FROM \"acme_customer\" WHERE WHERE note = :note LIMIT 1; [redacted]",
+      ],
+      'PostgreSQL, syntax error after a value, as core throws it' => [
+        "SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near \"WHERE\"\nLINE 1: SELECT 1 FROM acme_customer WHERE WHERE note = 'northwind-private-note' LIMIT 1\n                                         ^: SELECT 1 FROM acme_customer WHERE WHERE note = :note LIMIT 1; Array\n(\n    [:note] => northwind-private-note\n)\n",
+        "SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near \"[redacted]\"\nLINE 1: [redacted]\n                                         ^: SELECT 1 FROM acme_customer WHERE WHERE note = :note LIMIT 1; [redacted]",
+      ],
+      'PostgreSQL, syntax error, the value cut off by the excerpt' => [
+        "SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near \"WHERE\"\nLINE 1: ...ROM acme_customer WHERE WHERE note = 'northwind-private-no...\n                                                             ^",
+        "SQLSTATE[42601]: Syntax error: 7 ERROR:  syntax error at or near \"[redacted]\"\nLINE 1: [redacted]\n                                                             ^",
+      ],
       'Any other quoted value' => [
         "SQLSTATE[HY000]: General error: 1292 Truncated incorrect DOUBLE value: 'northwind-42'",
         "SQLSTATE[HY000]: General error: 1292 Truncated incorrect DOUBLE value: '[redacted]'",

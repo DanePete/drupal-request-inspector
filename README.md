@@ -306,6 +306,14 @@ error messages), to the fields of a form or JSON request body, and to paths:
   Cookie and query values that are plain words (letters only, under twelve
   characters, such as `created`) are not looked for elsewhere, since they
   would match unrelated text; they are still redacted where they were sent.
+  Where a size limit cut a value short (shown by "…"), the start of a secret
+  just before the cut is replaced too.
+- **URLs in messages.** URLs in exceptions, log lines and PHP errors (a
+  failed outbound call names its whole URL) are stored by the same rules as
+  any URL: secret query parameters and any user name and password are
+  replaced. The backtrace core adds to the log line of a PHP error keeps its
+  calls, never their arguments, which PHP lists unless
+  `zend.exception_ignore_args` is on.
 - **The anonymous check's path** is stored and shown again by the same rules.
 - **Database values:** every value of a query on the sessions table, and,
   when such a query fails, everything after the SQLSTATE in its error, in the
@@ -316,8 +324,12 @@ error messages), to the fields of a form or JSON request body, and to paths:
   log lines included: there the values the database quotes (MySQL's
   "Duplicate entry", PostgreSQL's "Key (…)=(…)") and core's list of the
   query's values (print_r() on Drupal 11, "; [:name='…']" on Drupal 12) are
-  replaced, and what the error is about (its SQLSTATE,
-  the constraint, table and column, and the statement) is kept. On
+  replaced, and so is the part of the statement a syntax error quotes
+  (MySQL's "near '…'", PostgreSQL's "LINE 1: …"), which holds the values
+  because core has them written into the statement; what the error is about
+  (its SQLSTATE, the constraint, table and column, and the statement) is
+  kept. Duplicate queries are told apart by numbers, never by a hash of
+  their values that could be checked against a guess. On
   PostgreSQL the values of inserts and updates (upsert queries included)
   are never recorded at all: core's driver binds them to the statement
   itself, so core's query events do not carry them.

@@ -101,6 +101,9 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
       // values are off.
       $exception = $context['exception'] ?? NULL;
       $text = DatabaseCollector::errorWithoutValues($recording, $text, $exception instanceof \Throwable ? $exception : NULL);
+      // A failed outbound call is usually logged with its whole URL, which
+      // can carry the site's own key to the remote service.
+      $text = RequestDescriber::redactUrlsIn($text);
       $logs['entries'][] = [
         'channel' => RequestDescriber::truncate((string) ($context['channel'] ?? ''), 64),
         'level' => $level,
@@ -128,7 +131,10 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
       // out rather than passed on to fail.
       $arguments = [];
       foreach ($this->parser->parseMessagePlaceholders($message, $context) as $name => $value) {
-        if (is_scalar($value) || $value instanceof \Stringable) {
+        if (is_string($value) && str_starts_with($value, '#0 ')) {
+          $arguments[(string) $name] = self::withoutArguments($value);
+        }
+        elseif (is_scalar($value) || $value instanceof \Stringable) {
           $arguments[(string) $name] = $value;
         }
         elseif ($value === NULL) {
@@ -141,6 +147,34 @@ final class LogCollector implements CollectorInterface, LoggerInterface {
     catch (\Throwable) {
       return $message;
     }
+  }
+
+  /**
+   * Returns a PHP backtrace as text, without the arguments of its calls.
+   *
+   * Core logs every PHP error and uncaught exception with
+   * Throwable::getTraceAsString() (@backtrace_string). Unless
+   * zend.exception_ignore_args is on, which it is not by default nor in
+   * php.ini-development, that names each call's arguments: a password passed
+   * to a function, a query's values, a key. A string is cut to 15
+   * characters there, so redacting known secrets whole cannot find it. Only
+   * the calls are kept, and a line that is not a call in the form PHP writes
+   * is left out.
+   */
+  public static function withoutArguments(string $trace): string {
+    $lines = [];
+    foreach (explode("\n", $trace) as $line) {
+      $line = rtrim($line);
+      if (preg_match('/^#\d+ \{main\}$/', $line)) {
+        $lines[] = $line;
+      }
+      // "#3 /path/file.php(12): Class->method(" or "#4 [internal function]:
+      // function(". A closure's name may hold parentheses within its braces.
+      elseif (preg_match('/^(#\d+ (?:.*?\(\d+\)|\[internal function\]): (?:\{[^}\n]*\}|[^\s({])+)\(/', $line, $matches)) {
+        $lines[] = $matches[1] . '()';
+      }
+    }
+    return implode("\n", $lines);
   }
 
   /**

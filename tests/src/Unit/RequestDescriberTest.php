@@ -356,6 +356,22 @@ final class RequestDescriberTest extends UnitTestCase {
       'HTTP_CONTENT_LENGTH' => (string) strlen($body),
     ], $body);
     $this->assertContains('northwind-json-key', RequestDescriber::secretsIn($json));
+    // GraphQL variables beside a deeply nested document, such as a rich text
+    // editor's: PHP's json_decode() gives up on all of it past its depth
+    // limit, not only on the deep part.
+    $deep = [];
+    for ($level = 0; $level < 100; $level++) {
+      $deep = ['children' => [$deep]];
+    }
+    $body = (string) json_encode([
+      'query' => 'mutation ($input: AcmeInput!) { saveAcme(input: $input) { id } }',
+      'variables' => ['input' => ['client_secret' => 'northwind-graphql-secret', 'document' => $deep]],
+    ]);
+    $graphql = Request::create('/graphql', 'POST', [], [], [], [
+      'CONTENT_TYPE' => 'application/json',
+      'HTTP_CONTENT_LENGTH' => (string) strlen($body),
+    ], $body);
+    $this->assertContains('northwind-graphql-secret', RequestDescriber::secretsIn($graphql));
     // A body too large to read for this, or one that is not JSON, is left
     // alone.
     $text = Request::create('/acme', 'POST', [], [], [], ['CONTENT_TYPE' => 'text/plain'], $body);

@@ -293,6 +293,23 @@ final class DatabaseCollector implements CollectorInterface {
         $text = substr($text, 0, $from) . '; ' . $redacted;
       }
     }
+    // MySQL, MariaDB and PostgreSQL quote the statement where its syntax
+    // went wrong, and core has PDO write the values into the statement it
+    // sends them (emulated prepared statements): MySQL as "near '…' at line
+    // 1", PostgreSQL on a "LINE 1: …" line of its own, which may also cut a
+    // value short. The excerpt goes whole, before the PostgreSQL one's
+    // "LINE 1: SELECT" can be taken for the statement core appends.
+    $excerpts = preg_replace([
+      "/(near ').*(' at line \\d+)/s",
+      '/^(LINE \\d+: ).*$/m',
+    ], [
+      '$1' . $redacted . '$2',
+      '$1' . $redacted,
+    ], substr($text, $start));
+    if ($excerpts === NULL) {
+      return self::withoutValues($text);
+    }
+    $text = substr($text, 0, $start) . $excerpts;
     // The driver's message runs up to the statement core appends to it.
     $end = preg_match('/: (?:SELECT|INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT|WITH|CREATE|ALTER|DROP|TRUNCATE)\b/', $text, $matches, PREG_OFFSET_CAPTURE, $start)
       ? $matches[0][1]
@@ -689,6 +706,15 @@ final class DatabaseCollector implements CollectorInterface {
     }
     unset($component);
 
+    // The hash of a query with its values only tells the copies of a query
+    // apart. Stored, it would let anyone who reads the capture test guesses
+    // at the values (an email address from a list, an account ID), query
+    // values off or not: each is replaced by a number of its own.
+    $ids = [];
+    $id = static function (?string $hash) use (&$ids): ?int {
+      return $hash === NULL ? NULL : ($ids[$hash] ??= count($ids) + 1);
+    };
+
     return [
       'count' => $db['count'],
       'time' => round($db['time'], 3),
@@ -699,15 +725,16 @@ final class DatabaseCollector implements CollectorInterface {
       'by_type' => $db['by_type'],
       'connections' => array_keys($db['targets']),
       'duplicate_count' => array_sum(array_map(static fn (int $count) => $count - 1, $duplicates)),
-      'duplicate_hashes' => array_keys($duplicates),
+      'duplicate_hashes' => array_map($id, array_map('strval', array_keys($duplicates))),
       'duplicates' => $duplicateGroups,
       'repeated' => $repeated,
       'components' => array_values($components),
       'slowest' => array_map(static fn (array $query) => $query['index'], array_slice($slowest, 0, 10)),
       'failures' => $db['failures'],
       'arguments_recorded' => (bool) $recording->limit('record_query_arguments'),
-      'queries' => array_map(static function (array $query): array {
+      'queries' => array_map(static function (array $query) use ($id): array {
         unset($query['shape']);
+        $query['identical'] = $id($query['identical']);
         return $query;
       }, $db['queries']),
     ];

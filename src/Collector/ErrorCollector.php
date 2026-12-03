@@ -129,6 +129,10 @@ final class ErrorCollector implements CollectorInterface {
       $message = DatabaseCollector::errorWithoutValues($recording, $message, $exception);
       $previousMessage = DatabaseCollector::errorWithoutValues($recording, $previousMessage, $previous);
     }
+    // Guzzle names the whole URL of a failed call, which can carry the
+    // site's own key to the remote service.
+    $message = RequestDescriber::redactUrlsIn($message);
+    $previousMessage = RequestDescriber::redactUrlsIn($previousMessage);
     $recording->data['errors']['exceptions'][] = [
       'class' => get_class($exception),
       'message' => RequestDescriber::truncate($message, 2048),
@@ -153,7 +157,7 @@ final class ErrorCollector implements CollectorInterface {
       return;
     }
     // An uncaught database exception's message is in the fatal error's.
-    $message = DatabaseCollector::errorWithoutValues($recording, $error['message']);
+    $message = RequestDescriber::redactUrlsIn(DatabaseCollector::errorWithoutValues($recording, $error['message']));
     $recording->data['errors']['fatal'] = [
       'type' => self::typeLabel($error['type']),
       'message' => RequestDescriber::truncate($message, 4096),
@@ -200,7 +204,8 @@ final class ErrorCollector implements CollectorInterface {
       'type' => self::typeLabel($level),
       'kind' => self::kind($level),
       'level' => $level,
-      'message' => RequestDescriber::truncate($message, 2048),
+      // PHP names the URL a stream could not open, key and all.
+      'message' => RequestDescriber::truncate(RequestDescriber::redactUrlsIn($message), 2048),
       'at' => $file . ':' . $line,
       'count' => 1,
       'suppressed' => $suppressed,

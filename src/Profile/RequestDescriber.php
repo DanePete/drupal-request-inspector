@@ -75,6 +75,16 @@ final class RequestDescriber {
   public const int MIN_SECRET_LENGTH = 6;
 
   /**
+   * What ::truncate() puts where it cut a value short.
+   */
+  private const string CUT = '…';
+
+  /**
+   * The shortest first part of a cut secret that is redacted.
+   */
+  private const int CUT_MIN_LENGTH = 4;
+
+  /**
    * The largest JSON request body read for secret fields, in bytes.
    */
   private const int MAX_JSON_BODY = 1048576;
@@ -237,8 +247,44 @@ final class RequestDescriber {
   public static function scrub(string $text, array $secrets): string {
     foreach ($secrets as $secret) {
       if (str_contains($text, $secret)) {
-        return str_replace($secrets, self::REDACTED, $text);
+        $text = str_replace($secrets, self::REDACTED, $text);
+        break;
       }
+    }
+    return str_contains($text, self::CUT) ? self::scrubCut($text, $secrets) : $text;
+  }
+
+  /**
+   * Replaces the first part of a secret that a size limit cut off.
+   *
+   * Values are shortened as they are recorded (::truncate()), and scrubbed
+   * when the capture is built: a secret that straddles the cut is no longer
+   * whole there, so the part of it before each "…" goes too. A part shorter
+   * than CUT_MIN_LENGTH is left, since that much would often match by chance.
+   *
+   * @param string $text
+   *   The text.
+   * @param list<string> $secrets
+   *   The secrets, longest first.
+   */
+  private static function scrubCut(string $text, array $secrets): string {
+    $offset = 0;
+    while (($at = strpos($text, self::CUT, $offset)) !== FALSE) {
+      foreach ($secrets as $secret) {
+        // The longest end of the text before the cut that begins the secret:
+        // look for the secret's first characters in the last stretch of it.
+        $from = max(0, $at - strlen($secret) + 1);
+        $start = substr($secret, 0, self::CUT_MIN_LENGTH);
+        while (strlen($secret) > self::CUT_MIN_LENGTH && ($found = strpos($text, $start, $from)) !== FALSE && $found <= $at - self::CUT_MIN_LENGTH) {
+          if (str_starts_with($secret, substr($text, $found, $at - $found))) {
+            $text = substr($text, 0, $found) . self::REDACTED . substr($text, $at);
+            $at = $found + strlen(self::REDACTED);
+            break 2;
+          }
+          $from = $found + 1;
+        }
+      }
+      $offset = $at + strlen(self::CUT);
     }
     return $text;
   }
@@ -444,7 +490,10 @@ final class RequestDescriber {
       if (!preg_match('#^application/(?:[a-z0-9.+-]*\+)?json$#', $type) || !is_numeric($length) || (int) $length > self::MAX_JSON_BODY) {
         return [];
       }
-      $data = json_decode((string) $request->getContent(), TRUE, 64);
+      // PHP's own depth limit: json_decode() gives up on the whole body
+      // past it, so a lower one would lose a shallow secret field beside a
+      // deeply nested document.
+      $data = json_decode((string) $request->getContent(), TRUE, 512);
       if (!is_array($data)) {
         return [];
       }
@@ -536,7 +585,7 @@ final class RequestDescriber {
     if (strlen($value) <= $bytes) {
       return $value;
     }
-    return mb_strcut($value, 0, $bytes - 3, 'UTF-8') . '…';
+    return mb_strcut($value, 0, $bytes - 3, 'UTF-8') . self::CUT;
   }
 
 }
